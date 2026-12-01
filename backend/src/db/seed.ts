@@ -42,16 +42,19 @@ const DEMO_USERS = [
   { name: 'Rahul Verma', email: 'rahul@travelvista.local', password: 'Customer@123', role: 'customer' as const, phone: '+91 98000 00003' },
 ];
 
+/** Destination photos (Unsplash); Varanasi uses the photo bundled in frontend/public/places */
+const img = (id: string, w = 1200) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=70`;
+
 const DESTINATIONS = [
-  { slug: 'goa', name: 'Goa', state: 'Goa', featured: true, imageUrl: '',
+  { slug: 'goa', name: 'Goa', state: 'Goa', featured: true, imageUrl: img('photo-1512343879784-a960bf40e7f2'),
     description: 'Golden beaches, Portuguese-era churches, spice plantations and lively night markets on India\'s west coast.' },
-  { slug: 'jaipur', name: 'Jaipur', state: 'Rajasthan', featured: true, imageUrl: '',
+  { slug: 'jaipur', name: 'Jaipur', state: 'Rajasthan', featured: true, imageUrl: img('photo-1477587458883-47145ed94245'),
     description: 'The Pink City: Amber Fort, Hawa Mahal, colourful bazaars and royal Rajput heritage.' },
-  { slug: 'manali', name: 'Manali', state: 'Himachal Pradesh', featured: true, imageUrl: '',
+  { slug: 'manali', name: 'Manali', state: 'Himachal Pradesh', featured: true, imageUrl: img('photo-1626621341517-bbf3d9990a23'),
     description: 'Snow-capped Himalayan peaks, pine forests, Solang Valley adventures and the road to Rohtang Pass.' },
-  { slug: 'kerala', name: 'Kerala', state: 'Kerala', featured: true, imageUrl: '',
+  { slug: 'kerala', name: 'Kerala', state: 'Kerala', featured: true, imageUrl: img('photo-1602216056096-3b40cc0c9944'),
     description: 'Houseboats on the Alleppey backwaters, Munnar tea gardens and Ayurvedic retreats.' },
-  { slug: 'agra', name: 'Agra', state: 'Uttar Pradesh', featured: false, imageUrl: '',
+  { slug: 'agra', name: 'Agra', state: 'Uttar Pradesh', featured: false, imageUrl: img('photo-1564507592333-c60657eea523'),
     description: 'Home of the Taj Mahal, Agra Fort and Mughal gardens along the Yamuna.' },
   { slug: 'varanasi', name: 'Varanasi', state: 'Uttar Pradesh', featured: false, imageUrl: '/places/varanasi.jpg',
     description: 'One of the world\'s oldest living cities: ghats, the evening Ganga aarti and narrow lanes full of history.' },
@@ -290,13 +293,13 @@ async function main() {
     });
   }
 
-  // Destination photos: no unverified stock photos. Varanasi uses the photo bundled in frontend/public/places;
-  // the others show a drawn landmark scene until an admin uploads a real photo (Admin > Destinations).
+  // Destination photos: fill in the default photo only where a destination has none yet
+  // (photos uploaded by an admin, and the bundled Varanasi photo, are never overwritten).
   for (const d of DESTINATIONS) {
     await db
       .update(destinations)
       .set({ imageUrl: d.imageUrl })
-      .where(and(eq(destinations.slug, d.slug), sql`${destinations.imageUrl} like 'https://images.unsplash.com/%'`));
+      .where(and(eq(destinations.slug, d.slug), eq(destinations.imageUrl, '')));
   }
 
   // Tours now use drawn landmark scenes. Clear the stock photos that older seeds set (admin-chosen photos are kept).
