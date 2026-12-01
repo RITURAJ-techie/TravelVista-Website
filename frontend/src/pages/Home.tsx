@@ -1,21 +1,21 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Icon } from '../components/Icon';
 import { OfferingCard } from '../components/OfferingCard';
 import { EmptyState, ErrorState, SkeletonGrid, SmartImage } from '../components/ui';
 import { useApi } from '../hooks/useApi';
-import { typePlural } from '../lib/format';
+import { isTransport, OFFERING_TYPES, typePath, typePlural } from '../lib/format';
 import type { Destination, Offering, OfferingType } from '../lib/types';
 
 const HERO_IMAGE = 'https://images.unsplash.com/photo-1436491865332-7a61a109cc05?auto=format&fit=crop&w=1800&q=70';
-const TABS: OfferingType[] = ['flight', 'hotel', 'tour'];
-const tabIcon = { flight: '✈️', hotel: '🏨', tour: '🧭' };
 
 function SearchPanel({ destinations }: { destinations: Destination[] }) {
   const [tab, setTab] = useState<OfferingType>('flight');
   const [destination, setDestination] = useState('');
   const [departureCity, setDepartureCity] = useState('');
   const [from, setFrom] = useState('');
-  const { data: cityData } = useApi<{ cities: string[] }>('/departure-cities');
+  const transport = isTransport(tab);
+  const { data: cityData } = useApi<{ cities: string[] }>(transport ? '/departure-cities' : null, { mode: tab });
   const navigate = useNavigate();
 
   const submit = (e: FormEvent) => {
@@ -23,27 +23,27 @@ function SearchPanel({ destinations }: { destinations: Destination[] }) {
     const q = new URLSearchParams();
     if (destination) q.set('destination', destination);
     if (from) q.set('from', from);
-    if (tab === 'flight' && departureCity) q.set('departureCity', departureCity);
-    navigate(`/${tab === 'flight' ? 'flights' : tab === 'hotel' ? 'hotels' : 'tours'}?${q}`);
+    if (transport && departureCity) q.set('departureCity', departureCity);
+    navigate(`${typePath[tab]}?${q}`);
   };
 
   return (
     <div className="card overflow-hidden text-left shadow-xl">
-      <div role="tablist" aria-label="What do you want to book?" className="flex border-b border-slate-200">
-        {TABS.map((t) => (
+      <div role="tablist" aria-label="What do you want to book?" className="grid grid-cols-4 gap-1 border-b border-slate-200 bg-slate-50 p-1.5">
+        {OFFERING_TYPES.map((t) => (
           <button
             key={t}
             role="tab"
             aria-selected={tab === t}
-            onClick={() => setTab(t)}
-            className={`flex-1 px-4 py-3 text-sm font-semibold transition ${tab === t ? 'border-b-2 border-teal-600 bg-white text-teal-700' : 'bg-slate-50 text-slate-600 hover:text-navy-900'}`}
+            onClick={() => { setTab(t); setDepartureCity(''); }}
+            className={`flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2.5 text-xs font-semibold transition-all duration-200 sm:flex-row sm:gap-2 sm:text-sm ${tab === t ? 'bg-gradient-to-br from-teal-500 to-cyan-600 text-white shadow-lg shadow-teal-600/30' : 'text-slate-600 hover:bg-white hover:text-navy-900 hover:shadow-sm'}`}
           >
-            <span aria-hidden>{tabIcon[t]}</span> {typePlural[t]}
+            <Icon name={t} className="h-5 w-5" /> {typePlural[t]}
           </button>
         ))}
       </div>
       <form onSubmit={submit} className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
-        {tab === 'flight' && (
+        {transport && (
           <div>
             <label className="label" htmlFor="h-from-city">From</label>
             <select id="h-from-city" className="input" value={departureCity} onChange={(e) => setDepartureCity(e.target.value)}>
@@ -52,18 +52,18 @@ function SearchPanel({ destinations }: { destinations: Destination[] }) {
             </select>
           </div>
         )}
-        <div className={tab === 'flight' ? '' : 'lg:col-span-2'}>
-          <label className="label" htmlFor="h-dest">{tab === 'flight' ? 'To' : 'Destination'}</label>
+        <div className={transport ? '' : 'lg:col-span-2'}>
+          <label className="label" htmlFor="h-dest">{transport ? 'To' : 'Destination'}</label>
           <select id="h-dest" className="input" value={destination} onChange={(e) => setDestination(e.target.value)}>
             <option value="">All destinations</option>
             {destinations.map((d) => <option key={d.slug} value={d.slug}>{d.name}</option>)}
           </select>
         </div>
         <div>
-          <label className="label" htmlFor="h-date">{tab === 'hotel' ? 'Check-in from' : tab === 'flight' ? 'Departing from' : 'Starting from'}</label>
+          <label className="label" htmlFor="h-date">{transport ? 'Travelling from date' : 'Starting from'}</label>
           <input id="h-date" type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
         </div>
-        <button className="btn-primary h-[38px]" type="submit">Search {typePlural[tab].toLowerCase()}</button>
+        <button className="btn-primary h-[38px]" type="submit"><Icon name="search" /> Search {typePlural[tab].toLowerCase()}</button>
       </form>
     </div>
   );
@@ -72,7 +72,7 @@ function SearchPanel({ destinations }: { destinations: Destination[] }) {
 function OfferingTabs() {
   const [tab, setTab] = useState<OfferingType>('tour');
   const { data, error, loading, reload } = useApi<{ offerings: Offering[] }>('/offerings', { type: tab, limit: 6 });
-  const link = tab === 'flight' ? '/flights' : tab === 'hotel' ? '/hotels' : '/tours';
+  const link = typePath[tab];
   return (
     <section className="container-page mt-16">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -80,16 +80,10 @@ function OfferingTabs() {
           <h2 className="text-2xl font-bold text-navy-900">Upcoming departures</h2>
           <p className="text-slate-600">Live prices and availability, straight from our database.</p>
         </div>
-        <div role="tablist" className="inline-flex rounded-lg bg-slate-100 p-1">
-          {TABS.map((t) => (
-            <button
-              key={t}
-              role="tab"
-              aria-selected={tab === t}
-              onClick={() => setTab(t)}
-              className={`rounded-md px-4 py-1.5 text-sm font-semibold ${tab === t ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-600'}`}
-            >
-              {typePlural[t]}
+        <div role="tablist" className="seg overflow-x-auto">
+          {OFFERING_TYPES.map((t) => (
+            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className="seg-btn">
+              <Icon name={t} className="h-4 w-4" /> {typePlural[t]}
             </button>
           ))}
         </div>
@@ -108,7 +102,7 @@ function OfferingTabs() {
         )}
       </div>
       <div className="mt-6 text-center">
-        <Link to={link} className="btn-outline">See all {typePlural[tab].toLowerCase()} →</Link>
+        <Link to={link} className="btn-navy">See all {typePlural[tab].toLowerCase()} <Icon name="arrow-right" /></Link>
       </div>
     </section>
   );
@@ -128,7 +122,7 @@ export default function Home() {
             Beaches, palaces and mountains — <span className="text-teal-300">one trip away.</span>
           </h1>
           <p className="mx-auto mt-4 max-w-2xl text-lg text-slate-200">
-            Compare flights, hotel stays and guided tours. See real-time availability and book in seconds.
+            Compare flights, trains, buses and guided tour packages. See real-time availability and book in seconds.
           </p>
           <div className="mx-auto mt-10 max-w-5xl">
             <SearchPanel destinations={data?.destinations ?? []} />
@@ -142,7 +136,7 @@ export default function Home() {
             <h2 className="text-2xl font-bold text-navy-900">Featured destinations</h2>
             <p className="text-slate-600">Handpicked favourites for your next getaway.</p>
           </div>
-          <Link to="/destinations" className="text-sm font-semibold text-teal-700 hover:underline">All destinations →</Link>
+          <Link to="/destinations" className="btn-outline btn-sm">All destinations <Icon name="arrow-right" className="h-3.5 w-3.5" /></Link>
         </div>
         <div className="mt-6">
           {loading ? (
@@ -161,7 +155,7 @@ export default function Home() {
                     <p className="text-xs tracking-wide text-teal-200 uppercase">{d.state}</p>
                     <p className="text-xl font-bold">{d.name}</p>
                     <p className="mt-1 text-xs text-slate-200">
-                      {d.counts?.flight ?? 0} flights · {d.counts?.hotel ?? 0} stays · {d.counts?.tour ?? 0} tours
+                      {d.counts?.flight ?? 0} flights · {d.counts?.train ?? 0} trains · {d.counts?.bus ?? 0} buses · {d.counts?.tour ?? 0} tours
                     </p>
                   </div>
                 </Link>
@@ -176,7 +170,7 @@ export default function Home() {
       <section className="container-page mt-16">
         <div className="grid gap-4 rounded-2xl bg-navy-900 p-8 text-white sm:grid-cols-3">
           {[
-            ['Live availability', 'Seats, rooms and tour spots update the moment someone books.'],
+            ['Live availability', 'Flight, train and bus seats and tour spots update the moment someone books.'],
             ['Transparent pricing', 'Prices in INR with a clear GST breakdown before you pay.'],
             ['Flexible bookings', 'Change quantity or cancel upcoming trips with instant refunds.'],
           ].map(([t, d]) => (

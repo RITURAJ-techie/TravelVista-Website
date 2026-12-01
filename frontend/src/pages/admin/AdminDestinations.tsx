@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Alert, EmptyState, ErrorState, PageHeader, Spinner } from '../../components/ui';
+import { Icon } from '../../components/Icon';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
 import type { Destination } from '../../lib/types';
@@ -33,7 +34,7 @@ export default function AdminDestinations() {
   return (
     <>
       <PageHeader title="Destinations" subtitle="Deactivate instead of deleting so existing bookings keep their history.">
-        {!editing && <button className="btn-primary" onClick={() => { setEditing('new'); setFlash(undefined); }}>+ New destination</button>}
+        {!editing && <button className="btn-primary" onClick={() => { setEditing('new'); setFlash(undefined); }}><Icon name="plus" /> New destination</button>}
       </PageHeader>
       {flash && <div className="mb-4"><Alert kind="success">{flash}</Alert></div>}
       {editing && (
@@ -56,7 +57,7 @@ export default function AdminDestinations() {
               <td className="px-4 py-3">{d.state}</td>
               <td className="px-4 py-3">{d.featured ? '★ Yes' : '—'}</td>
               <td className="px-4 py-3"><ActiveBadge active={d.isActive} /></td>
-              <td className="px-4 py-3 text-right"><button className="font-semibold text-teal-700 hover:underline" onClick={() => { setEditing(d); setFlash(undefined); }}>Edit</button></td>
+              <td className="px-4 py-3 text-right"><button className="btn-outline btn-sm" onClick={() => { setEditing(d); setFlash(undefined); }}><Icon name="edit" className="h-3.5 w-3.5" /> Edit</button></td>
             </tr>
           ))}
         </Table>

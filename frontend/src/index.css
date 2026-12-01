@@ -15,20 +15,53 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
+/* ---------- Buttons ----------
+   btn          shared shape, focus ring, press-down feedback
+   btn-primary  teal gradient that sweeps on hover, lifts with a coloured glow
+   btn-navy     deep navy gradient for secondary calls to action
+   btn-outline  white card button that picks up teal on hover
+   btn-danger   red outline that fills solid on hover (destructive actions)
+   btn-ghost    quiet text button (nav, inline actions)
+   btn-sm / btn-lg size modifiers */
 @utility btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50;
+  @apply relative inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold tracking-wide whitespace-nowrap transition-all duration-200 ease-out select-none focus-visible:outline-none focus-visible:ring-4 active:translate-y-0 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45 disabled:saturate-50;
 }
 @utility btn-primary {
-  @apply btn bg-teal-600 text-white hover:bg-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600;
+  @apply btn bg-gradient-to-r from-teal-500 via-teal-600 to-cyan-600 bg-[length:200%_100%] bg-left text-white shadow-lg shadow-teal-600/30 ring-1 ring-inset ring-white/15 hover:-translate-y-0.5 hover:bg-right hover:shadow-xl hover:shadow-teal-600/40 focus-visible:ring-teal-300/60;
 }
 @utility btn-navy {
-  @apply btn bg-navy-900 text-white hover:bg-navy-800;
+  @apply btn bg-gradient-to-r from-navy-700 via-navy-800 to-navy-950 bg-[length:200%_100%] bg-left text-white shadow-lg shadow-navy-900/30 ring-1 ring-inset ring-white/10 hover:-translate-y-0.5 hover:bg-right hover:shadow-xl hover:shadow-navy-900/40 focus-visible:ring-navy-300/60;
 }
 @utility btn-outline {
-  @apply btn border border-slate-300 bg-white text-navy-900 hover:bg-slate-50;
+  @apply btn border border-slate-200 bg-white text-navy-900 shadow-sm hover:-translate-y-0.5 hover:border-teal-400 hover:bg-teal-50/60 hover:text-teal-700 hover:shadow-md focus-visible:ring-teal-200;
 }
 @utility btn-danger {
-  @apply btn border border-red-200 bg-white text-red-700 hover:bg-red-50;
+  @apply btn border border-red-200 bg-white text-red-600 shadow-sm hover:-translate-y-0.5 hover:border-red-600 hover:bg-red-600 hover:text-white hover:shadow-lg hover:shadow-red-600/25 focus-visible:ring-red-200;
+}
+@utility btn-ghost {
+  @apply btn px-3 text-slate-700 hover:bg-slate-100 hover:text-navy-900 focus-visible:ring-slate-200;
+}
+@utility btn-sm {
+  @apply rounded-lg px-3.5 py-1.5 text-xs;
+}
+@utility btn-lg {
+  @apply rounded-2xl px-7 py-3.5 text-base;
+}
+/* Icon-only square button (quantity steppers) */
+@utility btn-icon {
+  @apply h-10 w-10 p-0;
+}
+
+/* Segmented control: a group of tabs. Mark the active one with aria-selected="true". */
+@utility seg {
+  @apply inline-flex gap-1 rounded-xl bg-slate-100 p-1 ring-1 ring-slate-200/70 ring-inset;
+}
+@utility seg-btn {
+  @apply inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-semibold text-slate-600 transition-all duration-200 hover:text-navy-900 focus-visible:ring-2 focus-visible:ring-teal-300 focus-visible:outline-none aria-selected:bg-white aria-selected:text-teal-700 aria-selected:shadow-md aria-selected:shadow-slate-300/50;
+}
+/* Filter chip. Mark the active one with aria-pressed="true". */
+@utility chip {
+  @apply inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-200 transition-all duration-200 hover:-translate-y-px hover:ring-teal-400 hover:text-teal-700 focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:outline-none aria-pressed:bg-gradient-to-r aria-pressed:from-navy-800 aria-pressed:to-navy-950 aria-pressed:text-white aria-pressed:shadow-md aria-pressed:ring-navy-900;
 }
 @utility input {
   @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/30 focus:outline-none;

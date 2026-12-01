@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { and, asc, avg, count, desc, eq, gt, gte, ilike, lte, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.js';
-import { destinations, flights, hotels, offerings, reviews, tourPackages, users } from '../db/schema.js';
+import { destinations, offerings, reviews, tourPackages, TRANSPORT_MODES, transportRoutes, users } from '../db/schema.js';
 import { AppError } from '../lib/errors.js';
 import { dateOnly, idParam, istEndOfDay, istStartOfDay, optionalBool, rupeesToPaise } from '../lib/validation.js';
 import { findOfferingById, findOfferings, offeringDestinationId, parentIsActive } from '../services/offeringQuery.js';
@@ -18,8 +18,7 @@ catalogRouter.get('/destinations', async (req, res) => {
   const counts = await db
     .select({ destinationId: offeringDestinationId, type: offerings.type, n: count() })
     .from(offerings)
-    .leftJoin(flights, eq(offerings.flightId, flights.id))
-    .leftJoin(hotels, eq(offerings.hotelId, hotels.id))
+    .leftJoin(transportRoutes, eq(offerings.routeId, transportRoutes.id))
     .leftJoin(tourPackages, eq(offerings.tourPackageId, tourPackages.id))
     .where(and(eq(offerings.isActive, true), eq(parentIsActive, true), gt(offerings.startAt, sql`now()`)))
     .groupBy(offeringDestinationId, offerings.type);
@@ -28,7 +27,8 @@ catalogRouter.get('/destinations', async (req, res) => {
       ...d,
       counts: {
         flight: counts.find((c) => c.destinationId === d.id && c.type === 'flight')?.n ?? 0,
-        hotel: counts.find((c) => c.destinationId === d.id && c.type === 'hotel')?.n ?? 0,
+        train: counts.find((c) => c.destinationId === d.id && c.type === 'train')?.n ?? 0,
+        bus: counts.find((c) => c.destinationId === d.id && c.type === 'bus')?.n ?? 0,
         tour: counts.find((c) => c.destinationId === d.id && c.type === 'tour')?.n ?? 0,
       },
     })),
@@ -46,7 +46,7 @@ catalogRouter.get('/destinations/:slug', async (req, res) => {
 });
 
 const OfferingFilters = z.object({
-  type: z.enum(['flight', 'hotel', 'tour']).optional(),
+  type: z.enum(['flight', 'bus', 'train', 'tour']).optional(),
   destination: z.string().max(100).optional(), // slug
   from: dateOnly.optional(),
   to: dateOnly.optional(),
@@ -71,10 +71,10 @@ catalogRouter.get('/offerings', async (req, res) => {
   if (f.to) conditions.push(lte(offerings.startAt, istEndOfDay(f.to)));
   if (f.minPrice !== undefined) conditions.push(gte(offerings.pricePaise, rupeesToPaise(f.minPrice)));
   if (f.maxPrice !== undefined) conditions.push(lte(offerings.pricePaise, rupeesToPaise(f.maxPrice)));
-  if (f.departureCity) conditions.push(ilike(flights.departureCity, f.departureCity));
+  if (f.departureCity) conditions.push(ilike(transportRoutes.departureCity, f.departureCity));
   if (f.q) {
     const like = `%${f.q}%`;
-    conditions.push(or(ilike(destinations.name, like), ilike(hotels.name, like), ilike(tourPackages.title, like), ilike(flights.airline, like)));
+    conditions.push(or(ilike(destinations.name, like), ilike(tourPackages.title, like), ilike(transportRoutes.operator, like), ilike(transportRoutes.serviceName, like)));
   }
   const list = await findOfferings(and(...conditions), 'start', f.limit);
   res.json({ offerings: list });
@@ -102,11 +102,13 @@ catalogRouter.get('/offerings/:id', async (req, res) => {
   res.json({ offering, reviews: tourReviews, rating });
 });
 
-catalogRouter.get('/departure-cities', async (_req, res) => {
+/** Departure cities for the "From" filter, optionally for one mode (?mode=flight|bus|train) */
+catalogRouter.get('/departure-cities', async (req, res) => {
+  const { mode } = z.object({ mode: z.enum(TRANSPORT_MODES).optional() }).parse(req.query);
   const rows = await db
-    .selectDistinct({ city: flights.departureCity })
-    .from(flights)
-    .where(eq(flights.isActive, true))
-    .orderBy(asc(flights.departureCity));
+    .selectDistinct({ city: transportRoutes.departureCity })
+    .from(transportRoutes)
+    .where(and(eq(transportRoutes.isActive, true), mode ? eq(transportRoutes.mode, mode) : undefined))
+    .orderBy(asc(transportRoutes.departureCity));
   res.json({ cities: rows.map((r) => r.city) });
 });

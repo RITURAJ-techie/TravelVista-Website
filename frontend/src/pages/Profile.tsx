@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Alert, PageHeader } from '../components/ui';
+import { Icon } from '../components/Icon';
 import { useAuth } from '../context/AuthContext';
 import { api, errorMessage } from '../lib/api';
 import { formatDate } from '../lib/format';
@@ -55,7 +56,7 @@ export default function Profile() {
               <div><label className="label" htmlFor="p-new">New password</label><input id="p-new" type="password" className="input" autoComplete="new-password" minLength={8} value={newPassword} onChange={(e) => setNew(e.target.value)} /></div>
             </div>
           </fieldset>
-          <button className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+          <button className="btn-primary" disabled={busy}><Icon name="check" /> {busy ? 'Saving…' : 'Save changes'}</button>
         </form>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { Icon } from '../components/Icon';
 import { Alert, BackLink, ErrorState, SmartImage, Spinner } from '../components/ui';
 import { useApi } from '../hooks/useApi';
 import { api, ApiError, errorMessage } from '../lib/api';
@@ -54,7 +55,7 @@ export default function Checkout() {
           </div>
           <p className="mt-4 text-sm text-slate-600">Quantity {b.quantity} · Total {formatINR(b.totalPaise)}</p>
           <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
-            <Link to="/my-bookings" className="btn-primary">View my bookings</Link>
+            <Link to="/my-bookings" className="btn-primary"><Icon name="ticket" /> View my bookings</Link>
             <Link to="/" className="btn-outline">Back to home</Link>
           </div>
         </div>
@@ -71,7 +72,7 @@ export default function Checkout() {
           <p className="mt-2 text-slate-600">{result.message}</p>
           {result.reference && <p className="mt-2 text-sm text-slate-500">Attempt reference: <span className="font-mono">{result.reference}</span> (shown in My Bookings as “Payment failed”)</p>}
           <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
-            <button className="btn-primary" onClick={() => { setResult(undefined); setOutcome('success'); quote.reload(); }}>Try again</button>
+            <button className="btn-primary" onClick={() => { setResult(undefined); setOutcome('success'); quote.reload(); }}><Icon name="refresh" /> Try again</button>
             <Link to={`/offerings/${offeringId}`} className="btn-outline">Back to offering</Link>
           </div>
         </div>
@@ -83,7 +84,7 @@ export default function Checkout() {
   if (quote.error && !quote.data) return <div className="container-page py-10"><ErrorState message={quote.error} onRetry={quote.reload} /></div>;
   const { offering: o, price, taxPercent } = quote.data!;
   const maxQty = Math.max(1, Math.min(MAX_QTY, o.remaining));
-  const unitWord = o.type === 'flight' ? 'Seats' : o.type === 'hotel' ? 'Rooms' : 'Travellers';
+  const unitWord = o.type === 'tour' ? 'Travellers' : 'Seats';
 
   return (
     <div className="container-page max-w-4xl py-8">
@@ -106,7 +107,7 @@ export default function Checkout() {
           <div className="card p-5">
             <label className="label" htmlFor="qty">{unitWord}</label>
             <div className="flex items-center gap-3">
-              <button className="btn-outline h-10 w-10 p-0" aria-label="Decrease" onClick={() => setQuantity((q) => Math.max(1, q - 1))} disabled={quantity <= 1}>−</button>
+              <button className="btn-outline btn-icon" aria-label="Decrease" onClick={() => setQuantity((q) => Math.max(1, q - 1))} disabled={quantity <= 1}><Icon name="minus" /></button>
               <input
                 id="qty"
                 type="number"
@@ -116,7 +117,7 @@ export default function Checkout() {
                 value={quantity}
                 onChange={(e) => setQuantity(Math.min(maxQty, Math.max(1, Number(e.target.value) || 1)))}
               />
-              <button className="btn-outline h-10 w-10 p-0" aria-label="Increase" onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))} disabled={quantity >= maxQty}>+</button>
+              <button className="btn-outline btn-icon" aria-label="Increase" onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))} disabled={quantity >= maxQty}><Icon name="plus" /></button>
               <span className="text-sm text-slate-500">{o.remaining} left · max {maxQty} per booking</span>
             </div>
           </div>
@@ -128,7 +129,7 @@ export default function Checkout() {
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
               {(['success', 'failure'] as const).map((v) => (
-                <label key={v} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${outcome === v ? 'border-teal-500 bg-teal-50' : 'border-slate-200'}`}>
+                <label key={v} className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3 transition-all duration-200 ${outcome === v ? (v === 'success' ? 'border-teal-500 bg-teal-50 shadow-md shadow-teal-600/10' : 'border-amber-400 bg-amber-50 shadow-md shadow-amber-500/10') : 'border-slate-200 hover:border-slate-300'}`}>
                   <input type="radio" name="outcome" value={v} checked={outcome === v} onChange={() => setOutcome(v)} className="mt-1 accent-teal-600" />
                   <span>
                     <span className="block text-sm font-semibold text-navy-900">{v === 'success' ? 'Payment succeeds' : 'Payment fails'}</span>
@@ -148,8 +149,12 @@ export default function Checkout() {
             <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-navy-900"><dt>Total</dt><dd data-testid="total">{formatINR(price.totalPaise)}</dd></div>
           </dl>
           {submitError && <div className="mt-4"><Alert kind="error">{submitError}</Alert></div>}
-          <button className="btn-primary mt-5 w-full" onClick={pay} disabled={submitting || quote.loading || !o.bookable || quantity > o.remaining}>
-            {submitting ? 'Processing…' : `Pay ${formatINR(price.totalPaise)}`}
+          <button className="btn-primary btn-lg mt-5 w-full" onClick={pay} disabled={submitting || quote.loading || !o.bookable || quantity > o.remaining}>
+            {submitting ? (
+              <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Processing…</>
+            ) : (
+              <><Icon name="lock" className="h-5 w-5" /> Pay {formatINR(price.totalPaise)}</>
+            )}
           </button>
           <p className="mt-2 text-center text-xs text-slate-500">Simulated payment · no real money is charged</p>
         </aside>

@@ -23,7 +23,7 @@ export default function AdminEnquiries() {
                   <p className="font-semibold text-navy-900">{e.subject}</p>
                   <p className="text-xs text-slate-500">#{e.id} · {e.name} · <a className="text-teal-700" href={`mailto:${e.email}`}>{e.email}</a> · {formatDateTime(e.createdAt)}{e.userId ? ' · registered user' : ''}</p>
                 </div>
-                <button className="btn-outline py-1 text-xs" onClick={() => mark(e)}>{e.status === 'new' ? 'Mark as read' : 'Mark as new'}</button>
+                <button className={e.status === 'new' ? 'btn-primary btn-sm' : 'btn-outline btn-sm'} onClick={() => mark(e)}>{e.status === 'new' ? 'Mark as read' : 'Mark as new'}</button>
               </div>
               <p className="mt-2 text-sm whitespace-pre-wrap text-slate-700">{e.message}</p>
             </li>

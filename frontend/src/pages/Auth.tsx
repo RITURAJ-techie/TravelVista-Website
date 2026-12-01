@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Alert } from '../components/ui';
+import { Icon } from '../components/Icon';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../lib/api';
 
@@ -58,7 +59,7 @@ export function Login() {
           <label className="label" htmlFor="password">Password</label>
           <input id="password" type="password" autoComplete="current-password" className="input" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
-        <button className="btn-primary w-full" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
+        <button className="btn-primary btn-lg w-full" disabled={busy}>{busy ? 'Logging in…' : 'Log in'} {!busy && <Icon name="arrow-right" />}</button>
       </form>
       <p className="mt-4 text-center text-sm text-slate-600">
         New to TravelVista? <Link to="/register" state={{ from }} className="font-semibold text-teal-700">Create an account</Link>
@@ -126,7 +127,7 @@ export function Register() {
           </div>
         </div>
         <p className="text-xs text-slate-500">At least 8 characters.</p>
-        <button className="btn-primary w-full" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
+        <button className="btn-primary btn-lg w-full" disabled={busy}>{busy ? 'Creating account…' : 'Create account'} {!busy && <Icon name="arrow-right" />}</button>
       </form>
       <p className="mt-4 text-center text-sm text-slate-600">
         Already have an account? <Link to="/login" state={{ from }} className="font-semibold text-teal-700">Log in</Link>

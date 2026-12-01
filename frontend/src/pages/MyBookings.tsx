@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, EmptyState, ErrorState, PageHeader, SmartImage, Spinner, StatusBadge } from '../components/ui';
+import { Icon } from '../components/Icon';
 import { useApi } from '../hooks/useApi';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { formatDateTime, formatINR, typeLabel } from '../lib/format';
@@ -76,8 +77,8 @@ function ChangeQuantity({ booking, onDone }: { booking: Booking; onDone: (f: Fla
       )}
       {error && <Alert kind="error">{error}</Alert>}
       <div className="flex gap-2">
-        <button className="btn-primary" disabled={busy || qty === booking.quantity}>{busy ? 'Saving…' : 'Confirm change'}</button>
-        <button type="button" className="btn-outline" onClick={() => onDone(undefined)}>Close</button>
+        <button className="btn-primary btn-sm" disabled={busy || qty === booking.quantity}><Icon name="check" className="h-3.5 w-3.5" /> {busy ? 'Saving…' : 'Confirm change'}</button>
+        <button type="button" className="btn-outline btn-sm" onClick={() => onDone(undefined)}>Close</button>
       </div>
     </form>
   );
@@ -117,8 +118,8 @@ function ReviewForm({ booking, onDone }: { booking: Booking; onDone: (f: Flash) 
       </div>
       {error && <Alert kind="error">{error}</Alert>}
       <div className="flex gap-2">
-        <button className="btn-primary" disabled={busy}>{busy ? 'Submitting…' : 'Submit review'}</button>
-        <button type="button" className="btn-outline" onClick={() => onDone(undefined)}>Close</button>
+        <button className="btn-primary btn-sm" disabled={busy}><Icon name="send" className="h-3.5 w-3.5" /> {busy ? 'Submitting…' : 'Submit review'}</button>
+        <button type="button" className="btn-outline btn-sm" onClick={() => onDone(undefined)}>Close</button>
       </div>
     </form>
   );
@@ -166,11 +167,11 @@ function BookingCard({ booking: b, reviewed, onChanged }: { booking: Booking; re
             <p><span className="text-slate-500">Total</span> <b>{formatINR(b.totalPaise)}</b> <span className="text-xs text-slate-500">({formatINR(b.unitPricePaise)} × {b.quantity} + GST)</span></p>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
-            {b.canModify && <button className="btn-outline py-1.5" onClick={() => setMode(mode === 'change' ? 'none' : 'change')}>Change quantity</button>}
-            {b.canModify && <button className="btn-danger py-1.5" onClick={cancel} disabled={cancelling}>{cancelling ? 'Cancelling…' : 'Cancel booking'}</button>}
-            {canReview && <button className="btn-primary py-1.5" onClick={() => setMode(mode === 'review' ? 'none' : 'review')}>Rate & review</button>}
+            {b.canModify && <button className="btn-outline btn-sm" onClick={() => setMode(mode === 'change' ? 'none' : 'change')}><Icon name="edit" className="h-3.5 w-3.5" /> Change quantity</button>}
+            {b.canModify && <button className="btn-danger btn-sm" onClick={cancel} disabled={cancelling}><Icon name="x" className="h-3.5 w-3.5" /> {cancelling ? 'Cancelling…' : 'Cancel booking'}</button>}
+            {canReview && <button className="btn-primary btn-sm" onClick={() => setMode(mode === 'review' ? 'none' : 'review')}><Icon name="star" className="h-3.5 w-3.5" /> Rate & review</button>}
             {o.type === 'tour' && reviewed && <span className="self-center text-xs font-medium text-teal-700">✓ You reviewed this tour</span>}
-            <button className="btn-outline py-1.5" onClick={() => setMode(mode === 'payments' ? 'none' : 'payments')}>Payments ({b.payments.length})</button>
+            <button className="btn-ghost btn-sm" onClick={() => setMode(mode === 'payments' ? 'none' : 'payments')}>Payments ({b.payments.length})</button>
           </div>
           {mode === 'change' && <ChangeQuantity booking={b} onDone={done} />}
           {mode === 'review' && <ReviewForm booking={b} onDone={done} />}
@@ -207,10 +208,10 @@ export default function MyBookings() {
     <div className="container-page max-w-5xl py-8">
       <PageHeader title="My bookings" subtitle="Manage your trips, change quantities, cancel and see your payment history." />
       {flash && <div className="mb-4"><Alert kind={flash.kind}>{flash.text}</Alert></div>}
-      <div className="mb-4 inline-flex rounded-lg bg-slate-100 p-1">
+      <div role="tablist" className="seg mb-4">
         {(['bookings', 'payments'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`rounded-md px-4 py-1.5 text-sm font-semibold ${tab === t ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-600'}`}>
-            {t === 'bookings' ? 'Bookings' : 'Payment history'}
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className="seg-btn">
+            {t === 'bookings' ? <><Icon name="ticket" /> Bookings</> : 'Payment history'}
           </button>
         ))}
       </div>
@@ -229,12 +230,12 @@ export default function MyBookings() {
       ) : error ? (
         <ErrorState message={error} onRetry={reload} />
       ) : !data?.bookings.length ? (
-        <EmptyState title="No bookings yet" message="When you book a flight, stay or tour it will appear here." action={<Link to="/tours" className="btn-primary">Explore tours</Link>} />
+        <EmptyState title="No bookings yet" message="When you book a flight, stay or tour it will appear here." action={<Link to="/tours" className="btn-primary"><Icon name="tour" /> Explore tours</Link>} />
       ) : (
         <>
           <div className="mb-4 flex flex-wrap gap-2">
             {FILTERS.map((f) => (
-              <button key={f} onClick={() => setFilter(f)} className={`rounded-full px-3 py-1 text-sm font-medium ${filter === f ? 'bg-navy-900 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}>{f}</button>
+              <button key={f} onClick={() => setFilter(f)} aria-pressed={filter === f} className="chip">{f}</button>
             ))}
           </div>
           {list.length === 0 ? (

@@ -39,9 +39,10 @@ export default function App() {
           <Route index element={<Home />} />
           <Route path="destinations" element={<Destinations />} />
           <Route path="destinations/:slug" element={<DestinationDetail />} />
-          <Route path="flights" element={<Browse type="flight" />} />
-          <Route path="hotels" element={<Browse type="hotel" />} />
-          <Route path="tours" element={<Browse type="tour" />} />
+          <Route path="flights" element={<Browse key="flight" type="flight" />} />
+          <Route path="trains" element={<Browse key="train" type="train" />} />
+          <Route path="buses" element={<Browse key="bus" type="bus" />} />
+          <Route path="tours" element={<Browse key="tour" type="tour" />} />
           <Route path="offerings/:id" element={<OfferingDetail />} />
           <Route path="login" element={<Login />} />
           <Route path="register" element={<Register />} />

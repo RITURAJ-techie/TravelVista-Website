@@ -3,7 +3,8 @@ import { useParams } from 'react-router-dom';
 import { OfferingCard } from '../components/OfferingCard';
 import { BackLink, EmptyState, ErrorState, SkeletonGrid, SmartImage, Spinner } from '../components/ui';
 import { useApi } from '../hooks/useApi';
-import { typePlural } from '../lib/format';
+import { OFFERING_TYPES, typePlural } from '../lib/format';
+import { Icon } from '../components/Icon';
 import type { Destination, Offering, OfferingType } from '../lib/types';
 
 export default function DestinationDetail() {
@@ -28,8 +29,9 @@ export default function DestinationDetail() {
         <BackLink to="/destinations">All destinations</BackLink>
         <p className="max-w-3xl text-slate-700">{d.description}</p>
         <div className="mt-8 flex flex-wrap gap-2">
-          {(['all', 'flight', 'hotel', 'tour'] as const).map((t) => (
-            <button key={t} onClick={() => setTab(t)} className={`rounded-full px-4 py-1.5 text-sm font-semibold ${tab === t ? 'bg-navy-900 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}>
+          {(['all', ...OFFERING_TYPES] as const).map((t) => (
+            <button key={t} onClick={() => setTab(t)} aria-pressed={tab === t} className="chip">
+              {t !== 'all' && <Icon name={t} className="h-4 w-4" />}
               {t === 'all' ? 'Everything' : typePlural[t]} ({t === 'all' ? offerings.length : offerings.filter((o) => o.type === t).length})
             </button>
           ))}

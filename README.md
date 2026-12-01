@@ -1,6 +1,6 @@
 # TravelVista ✈️🏨🧭
 
-A full-stack travel booking website (college project). Customers discover Indian destinations and book **flights**, **hotel stays** and **tour packages** using **simulated payments**. Admins manage destinations, listings, dated availability and bookings.
+A full-stack travel booking website (college project). Customers discover Indian destinations and book **flights**, **trains**, **buses** and **tour packages** using **simulated payments**. Admins manage destinations, listings, dated availability and bookings.
 
 | Layer | Technology |
 |---|---|
@@ -101,6 +101,8 @@ cd backend; docker compose up -d --wait; npm run dev
 cd frontend; npm run dev
 ```
 
+**Upgrading from the earlier hotels version?** Pull the new code, then from `backend/` run `npm run db:migrate` followed by `npm run db:seed`. Migration `0001_transport_routes` turns `flights` into `transport_routes` (your existing flights and their bookings are kept), removes hotels and any hotel bookings with their payments, and the seed adds the train and bus routes.
+
 Stop PostgreSQL with `docker compose stop` (from `backend/`). Your data is kept in the named volume `travelvista_pgdata`. To wipe everything and start again from an empty database:
 
 ```powershell
@@ -143,12 +145,12 @@ These are local demo accounts only. Public registration **always** creates a `cu
 ### Demo data highlights
 
 - 6 destinations: **Goa, Jaipur, Manali, Kerala** (featured), Agra, Varanasi
-- 8 flight routes, 6 hotels, 6 tour packages, and 61 dated offerings, all in the future relative to the day you seed
+- 8 flight routes (IndiGo, Air India…), 5 train routes (Gatimaan Express, Ajmer Shatabdi, Vande Bharat…), 5 bus routes (HRTC Himsuta Volvo, KSRTC Airavat…), 6 tour packages, and 73 dated offerings, all in the future relative to the day you seed
 - **Sold out:** IndiGo 6E-2141 Mumbai → Goa (first departure), both seats held by Rahul (`TV-DEMOSOLD`)
 - **Last spot:** the first *Royal Jaipur Explorer* departure has exactly 1 spot (good for the race-condition demo)
 - **Completed tour:** Priya travelled on a past *Goa Beaches & Old Goa Heritage* departure (`TV-DEMOPAST`), so she can leave a review
 
-The seed is **safe to rerun**: it uses `ON CONFLICT DO NOTHING` on natural keys (email, slug, flight number, hotel and tour names), only creates dated offerings for catalog items that have none yet, and never deletes anything, so your bookings are kept.
+The seed is **safe to rerun**: it uses `ON CONFLICT DO NOTHING` on natural keys (email, slug, mode + service number, tour title), only creates dated offerings for catalog items that have none yet, and never deletes anything, so your bookings are kept.
 
 ### Scripts
 
@@ -205,11 +207,9 @@ erDiagram
     users ||--o{ bookings : places
     users ||--o{ reviews : writes
     users |o--o{ enquiries : sends
-    destinations ||--o{ flights : "arrival of"
-    destinations ||--o{ hotels : has
+    destinations ||--o{ transport_routes : "arrival of"
     destinations ||--o{ tour_packages : has
-    flights |o--o{ offerings : "departure of"
-    hotels |o--o{ offerings : "dated stay of"
+    transport_routes |o--o{ offerings : "departure of"
     tour_packages |o--o{ offerings : "departure of"
     tour_packages ||--o{ reviews : receives
     offerings ||--o{ bookings : "booked as"
@@ -233,22 +233,17 @@ erDiagram
         boolean featured
         boolean is_active
     }
-    flights {
+    transport_routes {
         serial id PK
+        offering_type mode "flight | bus | train"
         int destination_id FK
-        varchar flight_number UK
-        varchar airline
+        varchar operator "IndiGo, Indian Railways, HRTC"
+        varchar service_number "6E-2141, 12049, HRTC-201"
+        varchar service_name "Gatimaan Express (optional)"
+        varchar service_class "Economy, 3A AC, Volvo Sleeper"
         varchar departure_city
         varchar arrival_city
         int duration_minutes
-        boolean is_active
-    }
-    hotels {
-        serial id PK
-        int destination_id FK
-        varchar name
-        int star_rating "1-5"
-        text amenities
         boolean is_active
     }
     tour_packages {
@@ -260,9 +255,8 @@ erDiagram
     }
     offerings {
         serial id PK
-        offering_type type "flight | hotel | tour"
-        int flight_id FK "set only for flights"
-        int hotel_id FK "set only for hotels"
+        offering_type type "flight | bus | train | tour"
+        int route_id FK "with type: (route_id, type) -> (id, mode)"
         int tour_package_id FK "set only for tours"
         timestamptz start_at
         timestamptz end_at
@@ -312,22 +306,24 @@ erDiagram
     }
 ```
 
-**Catalog vs offering.** `flights`, `hotels` and `tour_packages` describe *what* is sold (a route, a property, an itinerary). An **offering** is the specific dated item a customer books:
+**Catalog vs offering.** `transport_routes` and `tour_packages` describe *what* is sold. Flights, trains and buses share **one** table, because they have the same shape (operator, number, from-city, to-city, journey time); the `mode` column says which kind it is. An **offering** is the specific dated item a customer books:
 
-| Offering type | `start_at` / `end_at` | `price_paise` is per… | `capacity` counts… |
-|---|---|---|---|
-| flight | departure / arrival time | seat | seats |
-| hotel | fixed check-in / check-out | room **for the whole stay** | rooms |
-| tour | departure day / last day | person | spots |
+| Offering type | Parent | `start_at` / `end_at` | `price_paise` is per… | `capacity` counts… |
+|---|---|---|---|---|
+| flight | `transport_routes` (mode `flight`) | departure / arrival time | seat | seats |
+| train | `transport_routes` (mode `train`) | departure / arrival time | seat or berth in the route's class | seats / berths |
+| bus | `transport_routes` (mode `bus`) | departure / arrival time | seat | seats |
+| tour | `tour_packages` | departure day / last day | person | spots |
 
 **Key constraints, enforced by PostgreSQL itself:**
 
-- `offerings_exactly_one_parent`: exactly one of `flight_id`, `hotel_id`, `tour_package_id` is set, and it matches `type`
+- `offerings_exactly_one_parent`: transport offerings have `route_id` (and no tour), tours have `tour_package_id` (and no route)
+- `offerings_route_matches_type_fk`: a **composite foreign key** `(route_id, type) → transport_routes(id, mode)`. A `train` offering can only point at a train route, even through raw SQL. (`transport_routes_mode_is_transport` stops a route's mode from being `tour`.)
 - `offerings_booked_within_capacity`: `0 <= booked_count <= capacity`, so the database refuses overbooking even if code had a bug
 - `offerings_dates_valid` (`end_at > start_at`), positive price, non-negative capacity
 - `bookings.reference` UNIQUE; `total = subtotal + tax`; `cancelled_at` is set exactly when the status is `cancelled`
 - `reviews_one_per_user_tour`: UNIQUE `(user_id, tour_package_id)`
-- Unique `lower(email)`, unique destination slug and flight number, one offering per flight + departure time
+- Unique `lower(email)`, unique destination slug, unique `(mode, service_number)` per route, one offering per route + departure time
 - Foreign keys use `ON DELETE RESTRICT`: nothing with history can be deleted. Admins **deactivate** (`is_active = false`) instead.
 
 **Displayed booking status** comes from the stored status plus dates: `Upcoming`, `In progress`, `Completed`, `Cancelled`, `Payment failed`.
@@ -411,9 +407,9 @@ Base URL: `http://localhost:4000/api`. Errors are returned as `{ "error": { "cod
 | GET / PATCH | `/auth/me` | logged in | View / update profile (name, phone, password) |
 | GET | `/destinations?featured=true` | public | Destinations with upcoming offering counts |
 | GET | `/destinations/:slug` | public | Destination + upcoming offerings |
-| GET | `/offerings?type=&destination=&from=&to=&minPrice=&maxPrice=&departureCity=&q=` | public | Browse upcoming offerings (prices in ₹ for filters, dates `YYYY-MM-DD`) |
+| GET | `/offerings?type=flight|train|bus|tour&destination=&from=&to=&minPrice=&maxPrice=&departureCity=&q=` | public | Browse upcoming offerings (prices in ₹ for filters, dates `YYYY-MM-DD`) |
 | GET | `/offerings/:id` | public | Offering detail (+ reviews and average rating for tours) |
-| GET | `/departure-cities` | public | Flight departure cities for the filter |
+| GET | `/departure-cities?mode=flight\|train\|bus` | public | Departure cities for the "From" filter |
 | GET | `/bookings/quote?offeringId=&quantity=` | customer | Server-calculated price breakdown |
 | POST | `/bookings` | customer | Checkout `{ offeringId, quantity, simulatePayment: "success" \| "failure" }` → 201 / 402 / 409 |
 | GET | `/bookings` | customer | My bookings with offering details and payments |
@@ -426,7 +422,7 @@ Base URL: `http://localhost:4000/api`. Errors are returned as `{ "error": { "cod
 | POST | `/enquiries` | public | Contact form → saved to `enquiries` |
 | GET | `/admin/stats` | admin | Booking / cancellation counts, charges − refunds |
 | GET / POST / PATCH | `/admin/destinations[/:id]` | admin | Manage destinations |
-| GET / POST / PATCH | `/admin/flights[/:id]`, `/admin/hotels[/:id]`, `/admin/tours[/:id]` | admin | Manage catalog items |
+| GET / POST / PATCH | `/admin/routes[/:id]` (body includes `mode`), `/admin/tours[/:id]` | admin | Manage flight / train / bus routes and tour packages |
 | GET / POST / PATCH | `/admin/offerings[/:id]` | admin | Dated offerings: price, capacity, dates, activate / deactivate |
 | GET | `/admin/bookings?status=&type=&q=&from=&to=` | admin | Filter all bookings |
 | GET | `/admin/users` | admin | Registered users |
@@ -468,14 +464,13 @@ Then, at the `travelvista=#` prompt:
 
 -- Remaining availability of every upcoming offering
 SELECT o.id, o.type,
-       COALESCE(f.airline || ' ' || f.flight_number, h.name, t.title) AS item,
+       COALESCE(COALESCE(r.service_name, r.operator) || ' ' || r.service_number, t.title) AS item,
        o.start_at AT TIME ZONE 'Asia/Kolkata' AS starts_ist,
        o.price_paise / 100.0 AS price_inr,
        o.capacity, o.booked_count,
        o.capacity - o.booked_count AS remaining
 FROM offerings o
-LEFT JOIN flights f       ON f.id = o.flight_id
-LEFT JOIN hotels h        ON h.id = o.hotel_id
+LEFT JOIN transport_routes r ON r.id = o.route_id
 LEFT JOIN tour_packages t ON t.id = o.tour_package_id
 WHERE o.start_at > now()
 ORDER BY remaining, o.start_at
@@ -518,7 +513,7 @@ UPDATE offerings SET booked_count = capacity + 1 WHERE id = 1;
 ## 7. Viva demo walkthrough (about 10 minutes)
 
 1. **Show the schema.** Open `backend/src/db/schema.ts` and the ER diagram above. In psql, run `\dt` and `\d bookings` and point out the foreign keys and CHECK constraints.
-2. **Browse without logging in.** Open <http://localhost:5173>. Show the featured destinations and the Flights / Hotels / Tours tabs, then **Flights** filtered by departure city *Mumbai*. Open *IndiGo 6E-2141*: the first departure shows **Sold out**.
+2. **Browse without logging in.** Open <http://localhost:5173>. Show the featured destinations and the Flights / Trains / Buses / Tours tabs, then **Trains** and **Buses** filtered by departure city *Delhi*, and **Flights** from *Mumbai*. Open *IndiGo 6E-2141*: the first departure shows **Sold out**.
 3. **Book.** Open **Tours → Kerala Backwaters & Munnar** → **Log in to book** → `priya@travelvista.local` / `Customer@123`. Choose 2 travellers and show the server-calculated price breakdown with 5% GST.
 4. **Failed payment.** Select **Payment fails** → Pay. The "Payment failed" screen appears and availability is unchanged.
 5. **Successful payment.** Click **Try again** → Pay. Note the booking reference, e.g. `TV-7K3QH9PX`.
@@ -527,7 +522,7 @@ UPDATE offerings SET booked_count = capacity + 1 WHERE id = 1;
 8. **Cancel.** Click **Cancel booking**. Re-run the query: the status is `cancelled`, `cancelled_at` is set, there is **one** `refund` row for the full net amount, and `booked_count` is back to its original value. Clicking cancel again (or calling the API again) returns "already cancelled" and nothing changes.
 9. **Review.** On the completed `TV-DEMOPAST` booking, click **Rate & review**. A second review of the same tour is rejected.
 10. **Admin.** Log out and log in as `admin@travelvista.local` / `Admin@123`. Show the dashboard totals (net revenue = charges − refunds, matching the SQL query), filter bookings by your reference, try lowering 6E-2141's capacity to 1 in **Offerings** (rejected: 2 already booked), deactivate an offering, and read the enquiry from the Contact page.
-11. **Run the automated proof:** `npm test` in `backend/`. It runs 15 tests, including 8 customers racing for 1 spot (exactly 1 wins) and 3 simultaneous cancels (exactly 1 refund).
+11. **Run the automated proof:** `npm test` in `backend/`. It runs 18 tests, including 8 customers racing for 1 spot (exactly 1 wins) and 3 simultaneous cancels (exactly 1 refund).
 
 ---
 
@@ -537,10 +532,13 @@ Checked in a clean Linux container with Node 22, Docker and PostgreSQL 16 (`post
 
 | Check | Result |
 |---|---|
-| Fresh database: `docker compose down -v` → `up` → `db:migrate` → `db:seed` | ✅ 10 tables, 6 destinations, 61 offerings, 2 demo bookings |
+| Fresh database: `docker compose down -v` → `up` → `db:migrate` → `db:seed` | ✅ 9 tables, 6 destinations, 18 routes (8 flight, 5 train, 5 bus), 73 offerings, 2 demo bookings |
+| Upgrading an existing database (migration `0001`) | ✅ flights kept as flight routes, hotel stays and their bookings/payments removed; resulting schema identical to a fresh build |
 | Seed re-run | ✅ same counts, no duplicates, bookings kept |
 | `npm run typecheck` (backend), `npm run build` (frontend) | ✅ |
-| `npm test` (15 integration tests on real PostgreSQL) | ✅ all pass |
+| `npm test` (18 integration tests on real PostgreSQL) | ✅ all pass |
+| Bus and train booking, sold-out train, mode / departure-city filters | ✅ test + browser |
+| Offering type must match the route mode (admin API → 400, raw SQL → FK error) | ✅ test |
 | Successful checkout (booking + charge + `booked_count` in one transaction, server totals) | ✅ test + browser |
 | Failed checkout (402, no availability consumed, `payment_failed` booking + failed charge) | ✅ test + browser |
 | 8 simultaneous attempts for the last spot | ✅ exactly 1 × 201, 7 × 409, `booked_count = 1` |
@@ -575,10 +573,10 @@ Checked in a clean Linux container with Node 22, Docker and PostgreSQL 16 (`post
 
 ## 10. Future enhancements (intentionally out of scope)
 
-- Live airline / hotel inventory APIs (Amadeus, Skyscanner…)
+- Live airline, IRCTC and bus operator inventory APIs
 - A real payment gateway (Razorpay / Stripe) with webhooks and idempotency keys
 - Email or SMS confirmations, password reset
-- Maps for destinations and hotels
+- Maps for destinations and routes
 - Social login (Google)
 - Login rate limiting, refresh tokens, an audit log, and cancellation fees based on how close the trip is
-- Seat selection, room types, and per-night hotel pricing with flexible dates
+- Seat / berth selection, multiple train classes per departure, round trips and connecting journeys

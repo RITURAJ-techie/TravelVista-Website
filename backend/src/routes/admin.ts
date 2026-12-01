@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { and, asc, count, desc, eq, gte, ilike, lte, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.js';
-import { bookings, destinations, enquiries, flights, hotels, offerings, payments, tourPackages, users } from '../db/schema.js';
+import { bookings, destinations, enquiries, offerings, payments, tourPackages, TRANSPORT_MODES, transportRoutes, users } from '../db/schema.js';
 import { AppError } from '../lib/errors.js';
 import { dateOnly, idParam, istEndOfDay, istStartOfDay, patchSchema } from '../lib/validation.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
@@ -76,25 +76,19 @@ adminRouter.patch('/destinations/:id', async (req, res) => {
   res.json({ destination: row });
 });
 
-// ---------------------------------------------------------------- flights / hotels / tours
+// ---------------------------------------------------------------- transport routes (flight/bus/train) & tours
 const destinationId = z.coerce.number().int().positive();
-const FlightSchema = z.object({
+const optionalText = (max: number) => z.string().trim().max(max).optional().nullable().transform((v) => v || null);
+const RouteSchema = z.object({
+  mode: z.enum(TRANSPORT_MODES),
   destinationId,
-  airline: z.string().trim().min(2).max(100),
-  flightNumber: z.string().trim().toUpperCase().min(2).max(20),
+  operator: z.string().trim().min(2).max(100), // IndiGo, Indian Railways, HRTC…
+  serviceNumber: z.string().trim().toUpperCase().min(2).max(20),
+  serviceName: optionalText(100), // e.g. Gatimaan Express
+  serviceClass: z.string().trim().max(60).default(''), // Economy, 3A AC, Volvo AC Sleeper
   departureCity: z.string().trim().min(2).max(100),
   arrivalCity: z.string().trim().min(2).max(100),
-  durationMinutes: z.coerce.number().int().min(10).max(1440),
-  isActive: z.boolean().default(true),
-});
-const HotelSchema = z.object({
-  destinationId,
-  name: z.string().trim().min(2).max(150),
-  address: z.string().trim().min(5).max(500),
-  starRating: z.coerce.number().int().min(1).max(5),
-  amenities: z.string().trim().max(1000).default(''),
-  description: z.string().trim().max(3000).default(''),
-  imageUrl: url,
+  durationMinutes: z.coerce.number().int().min(10).max(4320),
   isActive: z.boolean().default(true),
 });
 const TourSchema = z.object({
@@ -108,9 +102,9 @@ const TourSchema = z.object({
 });
 
 /** Generic list/create/update for the three catalog tables. Deactivation is done via isActive=false (no deletes). */
-function catalogCrud(path: string, anyTable: typeof flights | typeof hotels | typeof tourPackages, schema: z.ZodObject<z.ZodRawShape>, key: string) {
-  // The three tables share id + destination_id; the cast keeps the generic code simple.
-  const table = anyTable as typeof flights;
+function catalogCrud(path: string, anyTable: typeof transportRoutes | typeof tourPackages, schema: z.ZodObject<z.ZodRawShape>, key: string) {
+  // Both tables share id + destination_id; the cast keeps the generic code simple.
+  const table = anyTable as typeof tourPackages;
   adminRouter.get(`/${path}`, async (_req, res) => {
     const rows = await db
       .select({ item: table, destinationName: destinations.name })
@@ -132,14 +126,13 @@ function catalogCrud(path: string, anyTable: typeof flights | typeof hotels | ty
     res.json({ [key]: row });
   });
 }
-catalogCrud('flights', flights, FlightSchema, 'flight');
-catalogCrud('hotels', hotels, HotelSchema, 'hotel');
+catalogCrud('routes', transportRoutes, RouteSchema, 'route');
 catalogCrud('tours', tourPackages, TourSchema, 'tour');
 
 // ---------------------------------------------------------------- offerings
 const OfferingCreateSchema = z
   .object({
-    type: z.enum(['flight', 'hotel', 'tour']),
+    type: z.enum(['flight', 'bus', 'train', 'tour']),
     parentId: z.coerce.number().int().positive(),
     startAt: z.coerce.date(),
     endAt: z.coerce.date(),
@@ -154,7 +147,7 @@ const OfferingCreateSchema = z
 adminRouter.get('/offerings', async (req, res) => {
   const f = z
     .object({
-      type: z.enum(['flight', 'hotel', 'tour']).optional(),
+      type: z.enum(['flight', 'bus', 'train', 'tour']).optional(),
       destinationId: z.coerce.number().int().positive().optional(),
       status: z.enum(['active', 'inactive', 'all']).default('all'),
     })
@@ -169,12 +162,13 @@ adminRouter.get('/offerings', async (req, res) => {
 
 adminRouter.post('/offerings', async (req, res) => {
   const body = OfferingCreateSchema.parse(req.body);
-  const parent =
-    body.type === 'flight'
-      ? { flightId: body.parentId }
-      : body.type === 'hotel'
-        ? { hotelId: body.parentId }
-        : { tourPackageId: body.parentId };
+  if (body.type !== 'tour') {
+    // Friendly message first; the composite foreign key (route_id, type) enforces the same rule in PostgreSQL
+    const [route] = await db.select({ mode: transportRoutes.mode }).from(transportRoutes).where(eq(transportRoutes.id, body.parentId));
+    if (!route) throw new AppError(404, 'Route not found', 'NOT_FOUND');
+    if (route.mode !== body.type) throw new AppError(400, `That route is a ${route.mode} route, not a ${body.type} route`, 'TYPE_MISMATCH');
+  }
+  const parent = body.type === 'tour' ? { tourPackageId: body.parentId } : { routeId: body.parentId };
   const [row] = await db
     .insert(offerings)
     .values({ type: body.type, ...parent, startAt: body.startAt, endAt: body.endAt, pricePaise: body.pricePaise, capacity: body.capacity, isActive: body.isActive })
@@ -230,7 +224,7 @@ adminRouter.get('/bookings', async (req, res) => {
   const f = z
     .object({
       status: z.enum(['confirmed', 'cancelled', 'payment_failed']).optional(),
-      type: z.enum(['flight', 'hotel', 'tour']).optional(),
+      type: z.enum(['flight', 'bus', 'train', 'tour']).optional(),
       q: z.string().trim().max(100).optional(), // reference or customer email/name
       from: dateOnly.optional(),
       to: dateOnly.optional(),

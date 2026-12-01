@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Offering } from '../lib/types';
+import { Icon } from './Icon';
 
 export function Spinner({ label = 'Loading…' }: { label?: string }) {
   return (
@@ -51,8 +52,8 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
       <p className="font-semibold text-navy-900">We couldn't load this</p>
       <p className="max-w-md text-sm text-slate-600">{message}</p>
       {onRetry && (
-        <button className="btn-outline" onClick={onRetry}>
-          Try again
+        <button className="btn-primary" onClick={onRetry}>
+          <Icon name="refresh" /> Try again
         </button>
       )}
     </div>
@@ -139,8 +140,8 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
 
 export function BackLink({ to, children }: { to: string; children: ReactNode }) {
   return (
-    <Link to={to} className="mb-4 inline-flex items-center gap-1 text-sm font-medium text-teal-700 hover:underline">
-      ← {children}
+    <Link to={to} className="btn-ghost btn-sm mb-4 -ml-3 text-teal-700">
+      <Icon name="arrow-left" className="h-3.5 w-3.5" /> {children}
     </Link>
   );
 }

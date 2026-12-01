@@ -35,7 +35,7 @@ function availabilityError(offering: OfferingDto, requested: number): AppError {
     return new AppError(409, 'This offering has already started and can no longer be booked.', 'OFFERING_STARTED');
   }
   if (offering.remaining <= 0) {
-    return new AppError(409, `Sorry, this ${offering.type} is sold out.`, 'SOLD_OUT', { remaining: 0 });
+    return new AppError(409, `Sorry, this ${offering.type === 'tour' ? 'tour' : offering.type} is sold out.`, 'SOLD_OUT', { remaining: 0 });
   }
   return new AppError(
     409,

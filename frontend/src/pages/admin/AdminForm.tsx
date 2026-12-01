@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Alert } from '../../components/ui';
+import { Icon } from '../../components/Icon';
 import { errorMessage } from '../../lib/api';
 
 export type Field = {
@@ -74,7 +75,7 @@ export function AdminForm({ fields, initial, submitLabel, onSubmit, onCancel }: 
         })}
       </div>
       <div className="flex gap-2">
-        <button className="btn-primary" disabled={busy}>{busy ? 'Saving…' : submitLabel}</button>
+        <button className="btn-primary" disabled={busy}>{busy ? 'Saving…' : <><Icon name="check" /> {submitLabel}</>}</button>
         {onCancel && <button type="button" className="btn-outline" onClick={onCancel}>Cancel</button>}
       </div>
     </form>

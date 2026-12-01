@@ -1,5 +1,6 @@
 import { Fragment, useState, type FormEvent } from 'react';
 import { EmptyState, ErrorState, PageHeader, Spinner, StatusBadge } from '../../components/ui';
+import { Icon } from '../../components/Icon';
 import { useApi } from '../../hooks/useApi';
 import { formatDateTime, formatINR, typeLabel } from '../../lib/format';
 import type { Booking } from '../../lib/types';
@@ -25,13 +26,13 @@ export default function AdminBookings() {
           </select></div>
         <div><label className="label" htmlFor="b-type">Type</label>
           <select id="b-type" className="input" value={draft.type} onChange={set('type')}>
-            <option value="">Any</option><option value="flight">Flight</option><option value="hotel">Hotel</option><option value="tour">Tour</option>
+            <option value="">Any</option><option value="flight">Flight</option><option value="train">Train</option><option value="bus">Bus</option><option value="tour">Tour</option>
           </select></div>
         <div><label className="label" htmlFor="b-from">Booked from</label><input id="b-from" type="date" className="input" value={draft.from} onChange={set('from')} /></div>
         <div className="flex gap-2"><div className="flex-1"><label className="label" htmlFor="b-to">to</label><input id="b-to" type="date" className="input" value={draft.to} onChange={set('to')} /></div></div>
         <div className="flex gap-2 lg:col-span-6">
-          <button className="btn-primary">Apply filters</button>
-          <button type="button" className="btn-outline" onClick={() => { setDraft(empty); setFilters(empty); }}>Reset</button>
+          <button className="btn-primary"><Icon name="search" /> Apply filters</button>
+          <button type="button" className="btn-outline" onClick={() => { setDraft(empty); setFilters(empty); }}><Icon name="refresh" /> Reset</button>
         </div>
       </form>
       {loading && !data ? <Spinner /> : error ? <ErrorState message={error} onRetry={reload} /> : !data?.bookings.length ? <EmptyState title="No bookings match these filters" /> : (

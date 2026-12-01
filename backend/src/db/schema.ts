@@ -4,15 +4,18 @@
  * Money is always stored as integer PAISE (1 INR = 100 paise) to avoid
  * floating-point rounding errors.
  *
- * Catalog tables (flights, hotels, tour_packages) describe WHAT can be sold.
- * An OFFERING is the specific dated thing a customer books (a flight departure,
- * a hotel stay with fixed check-in/check-out, or a tour departure). It owns the
- * price and the capacity. Bookings always point at an offering.
+ * Catalog tables describe WHAT can be sold:
+ *   - transport_routes: a flight, bus or train service between two cities (mode = flight | bus | train)
+ *   - tour_packages:    a guided multi-day itinerary
+ * An OFFERING is the specific dated thing a customer books (one departure of a
+ * route, or one departure of a tour). It owns the price and the capacity.
+ * Bookings always point at an offering.
  */
 import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   pgEnum,
@@ -20,12 +23,16 @@ import {
   serial,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   varchar,
 } from 'drizzle-orm/pg-core';
 
 export const userRole = pgEnum('user_role', ['customer', 'admin']);
-export const offeringType = pgEnum('offering_type', ['flight', 'hotel', 'tour']);
+/** flight, bus and train are TRANSPORT modes; tour is a package. Shared by offerings.type and transport_routes.mode. */
+export const offeringType = pgEnum('offering_type', ['flight', 'bus', 'train', 'tour']);
+export const TRANSPORT_MODES = ['flight', 'bus', 'train'] as const;
+export type TransportMode = (typeof TRANSPORT_MODES)[number];
 export const bookingStatus = pgEnum('booking_status', ['confirmed', 'cancelled', 'payment_failed']);
 export const paymentType = pgEnum('payment_type', ['charge', 'refund']);
 export const paymentStatus = pgEnum('payment_status', ['success', 'failed']);
@@ -60,16 +67,20 @@ export const destinations = pgTable('destinations', {
   createdAt: createdAt(),
 });
 
-export const flights = pgTable(
-  'flights',
+/** A scheduled flight, bus or train service. Its dated departures are offerings. */
+export const transportRoutes = pgTable(
+  'transport_routes',
   {
     id: serial('id').primaryKey(),
+    mode: offeringType('mode').notNull(),
     // The arrival destination of the route
     destinationId: integer('destination_id')
       .notNull()
       .references(() => destinations.id, { onDelete: 'restrict' }),
-    airline: varchar('airline', { length: 100 }).notNull(),
-    flightNumber: varchar('flight_number', { length: 20 }).notNull(),
+    operator: varchar('operator', { length: 100 }).notNull(), // IndiGo, Indian Railways, HRTC...
+    serviceNumber: varchar('service_number', { length: 20 }).notNull(), // 6E-2141, 12049, HRTC-201
+    serviceName: varchar('service_name', { length: 100 }), // e.g. "Gatimaan Express" (optional)
+    serviceClass: varchar('service_class', { length: 60 }).notNull().default(''), // Economy, 3A AC, Volvo AC Sleeper
     departureCity: varchar('departure_city', { length: 100 }).notNull(),
     arrivalCity: varchar('arrival_city', { length: 100 }).notNull(),
     durationMinutes: integer('duration_minutes').notNull(),
@@ -77,30 +88,11 @@ export const flights = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex('flights_number_unique').on(t.flightNumber),
-    check('flights_duration_positive', sql`${t.durationMinutes} > 0`),
-  ],
-);
-
-export const hotels = pgTable(
-  'hotels',
-  {
-    id: serial('id').primaryKey(),
-    destinationId: integer('destination_id')
-      .notNull()
-      .references(() => destinations.id, { onDelete: 'restrict' }),
-    name: varchar('name', { length: 150 }).notNull(),
-    address: text('address').notNull(),
-    starRating: integer('star_rating').notNull(),
-    amenities: text('amenities').notNull().default(''),
-    description: text('description').notNull().default(''),
-    imageUrl: text('image_url').notNull(),
-    isActive: boolean('is_active').notNull().default(true),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    uniqueIndex('hotels_destination_name_unique').on(t.destinationId, t.name),
-    check('hotels_star_rating_range', sql`${t.starRating} BETWEEN 1 AND 5`),
+    uniqueIndex('transport_routes_mode_number_unique').on(t.mode, t.serviceNumber),
+    // Target of the composite foreign key from offerings (route_id, type)
+    unique('transport_routes_id_mode_unique').on(t.id, t.mode),
+    check('transport_routes_mode_is_transport', sql`${t.mode} IN ('flight', 'bus', 'train')`),
+    check('transport_routes_duration_positive', sql`${t.durationMinutes} > 0`),
   ],
 );
 
@@ -130,13 +122,12 @@ export const offerings = pgTable(
   {
     id: serial('id').primaryKey(),
     type: offeringType('type').notNull(),
-    flightId: integer('flight_id').references(() => flights.id, { onDelete: 'restrict' }),
-    hotelId: integer('hotel_id').references(() => hotels.id, { onDelete: 'restrict' }),
+    routeId: integer('route_id'),
     tourPackageId: integer('tour_package_id').references(() => tourPackages.id, { onDelete: 'restrict' }),
-    // flight: departure/arrival time; hotel: check-in/check-out; tour: start/end
+    // flight/bus/train: departure/arrival time; tour: start/end
     startAt: timestamp('start_at', { withTimezone: true }).notNull(),
     endAt: timestamp('end_at', { withTimezone: true }).notNull(),
-    // flight: per seat; hotel: per room for the full stay; tour: per person
+    // flight/bus/train: per seat; tour: per person
     pricePaise: integer('price_paise').notNull(),
     capacity: integer('capacity').notNull(),
     bookedCount: integer('booked_count').notNull().default(0),
@@ -144,20 +135,24 @@ export const offerings = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    // Exactly one parent, and it must match the type
+    // Composite FK: a "train" offering can only point at a route whose mode is "train" (and so on).
+    foreignKey({
+      name: 'offerings_route_matches_type_fk',
+      columns: [t.routeId, t.type],
+      foreignColumns: [transportRoutes.id, transportRoutes.mode],
+    }).onDelete('restrict'),
+    // Exactly one parent: a transport route OR a tour package
     check(
       'offerings_exactly_one_parent',
-      sql`(${t.type} = 'flight' AND ${t.flightId} IS NOT NULL AND ${t.hotelId} IS NULL AND ${t.tourPackageId} IS NULL)
-       OR (${t.type} = 'hotel' AND ${t.hotelId} IS NOT NULL AND ${t.flightId} IS NULL AND ${t.tourPackageId} IS NULL)
-       OR (${t.type} = 'tour' AND ${t.tourPackageId} IS NOT NULL AND ${t.flightId} IS NULL AND ${t.hotelId} IS NULL)`,
+      sql`(${t.type} IN ('flight', 'bus', 'train') AND ${t.routeId} IS NOT NULL AND ${t.tourPackageId} IS NULL)
+       OR (${t.type} = 'tour' AND ${t.tourPackageId} IS NOT NULL AND ${t.routeId} IS NULL)`,
     ),
     check('offerings_dates_valid', sql`${t.endAt} > ${t.startAt}`),
     check('offerings_price_positive', sql`${t.pricePaise} > 0`),
     check('offerings_capacity_non_negative', sql`${t.capacity} >= 0`),
     // The database itself refuses overbooking, even if application code had a bug
     check('offerings_booked_within_capacity', sql`${t.bookedCount} >= 0 AND ${t.bookedCount} <= ${t.capacity}`),
-    uniqueIndex('offerings_flight_departure_unique').on(t.flightId, t.startAt),
-    uniqueIndex('offerings_hotel_stay_unique').on(t.hotelId, t.startAt, t.endAt),
+    uniqueIndex('offerings_route_departure_unique').on(t.routeId, t.startAt),
     uniqueIndex('offerings_tour_departure_unique').on(t.tourPackageId, t.startAt),
     index('offerings_type_start_idx').on(t.type, t.startAt),
   ],

@@ -28,5 +28,11 @@ export function toIstInput(iso: string) {
 /** datetime-local value (interpreted as IST) -> ISO string */
 export const fromIstInput = (value: string) => new Date(`${value}:00+05:30`).toISOString();
 
-export const typeLabel = { flight: 'Flight', hotel: 'Hotel stay', tour: 'Tour package' } as const;
-export const typePlural = { flight: 'Flights', hotel: 'Hotels', tour: 'Tours' } as const;
+/** Display order everywhere in the UI */
+export const OFFERING_TYPES = ['flight', 'train', 'bus', 'tour'] as const;
+export const typeLabel = { flight: 'Flight', train: 'Train', bus: 'Bus', tour: 'Tour package' } as const;
+export const typePlural = { flight: 'Flights', train: 'Trains', bus: 'Buses', tour: 'Tours' } as const;
+export const typePath = { flight: '/flights', train: '/trains', bus: '/buses', tour: '/tours' } as const;
+/** What one unit of capacity is called */
+export const unitNoun = { flight: 'seat', train: 'seat', bus: 'seat', tour: 'spot' } as const;
+export const isTransport = (t: string) => t !== 'tour';

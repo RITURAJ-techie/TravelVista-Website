@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { OfferingCard } from '../components/OfferingCard';
 import { EmptyState, ErrorState, PageHeader, SkeletonGrid } from '../components/ui';
 import { useApi } from '../hooks/useApi';
-import { typePlural } from '../lib/format';
+import { isTransport, typePlural } from '../lib/format';
+import { Icon } from '../components/Icon';
 import type { Destination, Offering, OfferingType } from '../lib/types';
 
 const FILTER_KEYS = ['destination', 'from', 'to', 'minPrice', 'maxPrice', 'departureCity'] as const;
@@ -11,7 +12,8 @@ type Filters = Record<(typeof FILTER_KEYS)[number], string>;
 
 const copy = {
   flight: { title: 'Flights', subtitle: 'Domestic flights to India’s favourite destinations. Price per seat.' },
-  hotel: { title: 'Hotel stays', subtitle: 'Fixed check-in and check-out dates. Price per room for the full stay.' },
+  train: { title: 'Trains', subtitle: 'Express, Shatabdi and Vande Bharat services. Price per seat or berth in the listed class.' },
+  bus: { title: 'Buses', subtitle: 'Overnight Volvo sleepers and AC coaches between cities. Price per seat.' },
   tour: { title: 'Tour packages', subtitle: 'Guided group departures with stays, meals and sightseeing. Price per person.' },
 };
 
@@ -25,9 +27,10 @@ export default function Browse({ type }: { type: OfferingType }) {
   }, [params.toString()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { data: destData } = useApi<{ destinations: Destination[] }>('/destinations');
-  const { data: cityData } = useApi<{ cities: string[] }>(type === 'flight' ? '/departure-cities' : null);
+  const transport = isTransport(type);
+  const { data: cityData } = useApi<{ cities: string[] }>(transport ? '/departure-cities' : null, { mode: type });
   const query: Record<string, string> = { type };
-  for (const k of FILTER_KEYS) if (current[k] && (k !== 'departureCity' || type === 'flight')) query[k] = current[k];
+  for (const k of FILTER_KEYS) if (current[k] && (k !== 'departureCity' || transport)) query[k] = current[k];
   const { data, error, loading, reload } = useApi<{ offerings: Offering[] }>('/offerings', query);
 
   const apply = (e: FormEvent) => {
@@ -49,7 +52,7 @@ export default function Browse({ type }: { type: OfferingType }) {
         <aside>
           <form onSubmit={apply} className="card space-y-4 p-4 lg:sticky lg:top-20" aria-label="Filters">
             <p className="font-semibold text-navy-900">Filter {typePlural[type].toLowerCase()}</p>
-            {type === 'flight' && (
+            {transport && (
               <div>
                 <label className="label" htmlFor="f-city">Departure city</label>
                 <select id="f-city" className="input" value={draft.departureCity} onChange={set('departureCity')}>
@@ -67,7 +70,7 @@ export default function Browse({ type }: { type: OfferingType }) {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="label" htmlFor="f-from">{type === 'hotel' ? 'Check-in from' : 'From date'}</label>
+                <label className="label" htmlFor="f-from">From date</label>
                 <input id="f-from" type="date" className="input" value={draft.from} onChange={set('from')} />
               </div>
               <div>
@@ -88,8 +91,8 @@ export default function Browse({ type }: { type: OfferingType }) {
             </div>
             {priceError && <p className="text-xs text-red-600">Max price must be more than min price.</p>}
             <div className="flex gap-2">
-              <button className="btn-primary flex-1" type="submit" disabled={!!dateError || !!priceError}>Apply</button>
-              <button className="btn-outline" type="button" onClick={clear}>Clear</button>
+              <button className="btn-primary flex-1" type="submit" disabled={!!dateError || !!priceError}><Icon name="search" /> Apply</button>
+              <button className="btn-outline" type="button" onClick={clear}><Icon name="refresh" /> Clear</button>
             </div>
           </form>
         </aside>
@@ -102,7 +105,7 @@ export default function Browse({ type }: { type: OfferingType }) {
             <EmptyState
               title={`No ${typePlural[type].toLowerCase()} match your filters`}
               message="Try different dates, a wider price range or another destination."
-              action={<button className="btn-outline" onClick={clear}>Clear filters</button>}
+              action={<button className="btn-primary" onClick={clear}><Icon name="refresh" /> Clear filters</button>}
             />
           ) : (
             <>

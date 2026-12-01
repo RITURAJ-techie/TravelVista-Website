@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, PageHeader } from '../components/ui';
+import { Icon } from '../components/Icon';
 import { useAuth } from '../context/AuthContext';
 import { api, errorMessage } from '../lib/api';
 
@@ -42,7 +43,7 @@ export default function Contact() {
           </div>
           <div><label className="label" htmlFor="c-subject">Subject</label><input id="c-subject" className="input" required minLength={3} maxLength={150} value={form.subject} onChange={set('subject')} /></div>
           <div><label className="label" htmlFor="c-message">Message</label><textarea id="c-message" rows={5} className="input" required minLength={10} maxLength={2000} value={form.message} onChange={set('message')} /></div>
-          <button className="btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Send message'}</button>
+          <button className="btn-primary" disabled={busy}><Icon name="send" /> {busy ? 'Sending…' : 'Send message'}</button>
         </form>
         <aside className="card h-fit space-y-3 p-5 text-sm text-slate-700">
           <p className="font-semibold text-navy-900">TravelVista Support</p>

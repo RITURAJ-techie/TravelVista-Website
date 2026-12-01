@@ -17,6 +17,6 @@ export default async function setup() {
 
   const pool = new pg.Pool({ connectionString: testUrl });
   await migrate(drizzle(pool), { migrationsFolder: './drizzle' });
-  await pool.query('truncate reviews, payments, bookings, offerings, enquiries, flights, hotels, tour_packages, destinations, users restart identity cascade');
+  await pool.query('truncate reviews, payments, bookings, offerings, enquiries, transport_routes, tour_packages, destinations, users restart identity cascade');
   await pool.end();
 }

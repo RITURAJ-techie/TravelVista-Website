@@ -7,7 +7,7 @@ import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
 import { db, pool } from '../src/db/index.js';
 import { bookings, payments } from '../src/db/schema.js';
-import { adminToken, app, auth, createTourOffering, offeringRow, registerCustomer } from './helpers.js';
+import { adminToken, app, auth, createRouteOffering, createTourOffering, offeringRow, registerCustomer } from './helpers.js';
 
 afterAll(async () => {
   await pool.end();
@@ -191,6 +191,55 @@ describe('changing and cancelling bookings', () => {
     expect(list.body.bookings.find((b: { id: number }) => b.id === id)).toBeUndefined();
     // Owner's booking is untouched
     expect((await request(app).get(`/api/bookings/${id}`).set(auth(owner.token))).body.booking.status).toBe('confirmed');
+  });
+});
+
+describe('bus and train travel', () => {
+  it('books a bus and a train like any other offering', async () => {
+    const bus = await createRouteOffering('bus', { capacity: 3, pricePaise: 79_900 });
+    const train = await createRouteOffering('train', { capacity: 2, pricePaise: 88_500 });
+    const c = await registerCustomer();
+    const b = await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: bus.offering.id, quantity: 2 });
+    expect(b.status).toBe(201);
+    expect(b.body.booking.totalPaise).toBe(167_790); // 2 x 799 + 5% GST
+    await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: train.offering.id, quantity: 2 }).expect(201);
+    const soldOut = await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: train.offering.id, quantity: 1 });
+    expect(soldOut.status).toBe(409);
+    expect(soldOut.body.error.message).toBe('Sorry, this train is sold out.');
+  });
+
+  it('filters public listings by mode and departure city', async () => {
+    const { offering } = await createRouteOffering('train', { from: 'Uniqueville' });
+    const trains = await request(app).get('/api/offerings').query({ type: 'train', departureCity: 'uniqueville' });
+    expect(trains.status).toBe(200);
+    expect(trains.body.offerings.map((o: { id: number }) => o.id)).toEqual([offering.id]);
+    expect(trains.body.offerings[0].route.mode).toBe('train');
+    const buses = await request(app).get('/api/offerings').query({ type: 'bus', departureCity: 'uniqueville' });
+    expect(buses.body.offerings).toHaveLength(0);
+    const cities = await request(app).get('/api/departure-cities').query({ mode: 'train' });
+    expect(cities.body.cities).toContain('Uniqueville');
+    expect((await request(app).get('/api/offerings').query({ type: 'hotel' })).status).toBe(400);
+  });
+
+  it('an offering type must match its route mode (API and database)', async () => {
+    const { route } = await createRouteOffering('bus');
+    const adminTok = await adminToken();
+    const res = await request(app)
+      .post('/api/admin/offerings')
+      .set(auth(adminTok))
+      .send({ type: 'train', parentId: route.id, startAt: new Date(Date.now() + 9 * 86_400_000).toISOString(), endAt: new Date(Date.now() + 10 * 86_400_000).toISOString(), pricePaise: 50_000, capacity: 10 });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('TYPE_MISMATCH');
+    // Even raw SQL is refused by the composite foreign key (route_id, type) -> transport_routes (id, mode)
+    await expect(
+      db.execute(`insert into offerings (type, route_id, start_at, end_at, price_paise, capacity) values ('train', ${route.id}, now() + interval '9 days', now() + interval '10 days', 50000, 10)`),
+    ).rejects.toThrow();
+    const ok = await request(app)
+      .post('/api/admin/offerings')
+      .set(auth(adminTok))
+      .send({ type: 'bus', parentId: route.id, startAt: new Date(Date.now() + 9 * 86_400_000).toISOString(), endAt: new Date(Date.now() + 10 * 86_400_000).toISOString(), pricePaise: 50_000, capacity: 10 });
+    expect(ok.status).toBe(201);
+    expect(ok.body.offering.type).toBe('bus');
   });
 });
 

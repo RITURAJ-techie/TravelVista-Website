@@ -1,4 +1,5 @@
-export type OfferingType = 'flight' | 'hotel' | 'tour';
+export type OfferingType = 'flight' | 'bus' | 'train' | 'tour';
+export type TransportMode = Exclude<OfferingType, 'tour'>;
 export type Role = 'customer' | 'admin';
 
 export interface User {
@@ -20,28 +21,21 @@ export interface Destination {
   imageUrl: string;
   featured: boolean;
   isActive: boolean;
-  counts?: { flight: number; hotel: number; tour: number };
+  counts?: Record<OfferingType, number>;
 }
 
-export interface Flight {
+/** A flight, bus or train service. Its dated departures are offerings. */
+export interface TransportRoute {
   id: number;
+  mode: TransportMode;
   destinationId: number;
-  airline: string;
-  flightNumber: string;
+  operator: string;
+  serviceNumber: string;
+  serviceName: string | null;
+  serviceClass: string;
   departureCity: string;
   arrivalCity: string;
   durationMinutes: number;
-  isActive: boolean;
-}
-export interface Hotel {
-  id: number;
-  destinationId: number;
-  name: string;
-  address: string;
-  starRating: number;
-  amenities: string;
-  description: string;
-  imageUrl: string;
   isActive: boolean;
 }
 export interface TourPackage {
@@ -74,8 +68,7 @@ export interface Offering {
   hasStarted: boolean;
   hasEnded: boolean;
   bookable: boolean;
-  flight: Flight | null;
-  hotel: Hotel | null;
+  route: TransportRoute | null;
   tour: TourPackage | null;
 }
 

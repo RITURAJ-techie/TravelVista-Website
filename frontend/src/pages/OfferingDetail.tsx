@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { Icon } from '../components/Icon';
 import { AvailabilityBadge, BackLink, ErrorState, SmartImage, Spinner, Stars } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
-import { formatDate, formatDateTime, formatDuration, formatINR, formatTime, nights, typeLabel } from '../lib/format';
+import { formatDate, formatDateTime, formatDuration, formatINR, formatTime, typeLabel, typePath, unitNoun } from '../lib/format';
 import type { Offering, Review } from '../lib/types';
 
 function Fact({ label, value }: { label: string; value: ReactNode }) {
@@ -22,8 +23,9 @@ export default function OfferingDetail() {
   if (loading) return <Spinner />;
   if (error || !data) return <div className="container-page py-10"><ErrorState message={error ?? 'Not found'} onRetry={reload} /></div>;
   const { offering: o, reviews, rating } = data;
-  const back = o.type === 'flight' ? '/flights' : o.type === 'hotel' ? '/hotels' : '/tours';
-  const unit = o.type === 'flight' ? 'seat' : o.type === 'hotel' ? 'room' : 'spot';
+  const back = typePath[o.type];
+  const unit = unitNoun[o.type];
+  const r = o.route;
 
   let reason = '';
   if (!o.isActive || !o.parentActive) reason = 'This offering is no longer available.';
@@ -32,7 +34,7 @@ export default function OfferingDetail() {
 
   return (
     <div className="container-page py-8">
-      <BackLink to={back}>Back to {typeLabel[o.type].toLowerCase()}s</BackLink>
+      <BackLink to={back}>Back to {o.type === 'tour' ? 'tours' : o.type === 'bus' ? 'buses' : `${o.type}s`}</BackLink>
       <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
         <article>
           <SmartImage src={o.imageUrl} alt={o.title} className="h-64 w-full rounded-2xl sm:h-80" />
@@ -45,22 +47,15 @@ export default function OfferingDetail() {
             )}
           </div>
           <dl className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {o.type === 'flight' && o.flight && (
+            {r && (
               <>
-                <Fact label="Route" value={`${o.flight.departureCity} → ${o.flight.arrivalCity}`} />
+                <Fact label="Route" value={`${r.departureCity} → ${r.arrivalCity}`} />
                 <Fact label="Departs" value={formatDateTime(o.startAt)} />
-                <Fact label="Arrives" value={formatTime(o.endAt)} />
-                <Fact label="Duration" value={formatDuration(o.flight.durationMinutes)} />
-                <Fact label="Airline" value={o.flight.airline} />
-              </>
-            )}
-            {o.type === 'hotel' && o.hotel && (
-              <>
-                <Fact label="Check-in" value={formatDateTime(o.startAt)} />
-                <Fact label="Check-out" value={formatDateTime(o.endAt)} />
-                <Fact label="Stay" value={`${nights(o.startAt, o.endAt)} nights`} />
-                <Fact label="Rating" value={<Stars value={o.hotel.starRating} />} />
-                <Fact label="Address" value={o.hotel.address} />
+                <Fact label="Arrives" value={formatDate(o.endAt) === formatDate(o.startAt) ? formatTime(o.endAt) : formatDateTime(o.endAt)} />
+                <Fact label="Duration" value={formatDuration(r.durationMinutes)} />
+                <Fact label={o.type === 'flight' ? 'Airline' : 'Operator'} value={r.operator} />
+                <Fact label={o.type === 'train' ? 'Train number' : o.type === 'bus' ? 'Bus service' : 'Flight number'} value={r.serviceNumber} />
+                {r.serviceClass && <Fact label={o.type === 'flight' ? 'Cabin' : o.type === 'train' ? 'Class' : 'Coach'} value={r.serviceClass} />}
               </>
             )}
             {o.type === 'tour' && o.tour && (
@@ -72,8 +67,6 @@ export default function OfferingDetail() {
             )}
             <Fact label="Availability" value={`${o.remaining} of ${o.capacity} ${unit}s left`} />
           </dl>
-          {o.hotel?.amenities && <p className="mt-6 text-slate-700"><span className="font-semibold">Amenities:</span> {o.hotel.amenities}</p>}
-          {o.hotel?.description && <p className="mt-2 text-slate-700">{o.hotel.description}</p>}
           {o.tour && (
             <div className="mt-6 space-y-2 text-slate-700">
               <p>{o.tour.description}</p>
@@ -109,7 +102,7 @@ export default function OfferingDetail() {
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-3xl font-bold text-navy-900">{formatINR(o.pricePaise)}</p>
-                <p className="text-sm text-slate-500">per {o.type === 'hotel' ? 'room for the full stay' : o.unitLabel} · + 5% GST</p>
+                <p className="text-sm text-slate-500">per {o.unitLabel} · + 5% GST</p>
               </div>
               <AvailabilityBadge offering={o} />
             </div>
@@ -118,10 +111,10 @@ export default function OfferingDetail() {
             ) : user?.role === 'admin' ? (
               <p className="mt-4 rounded-lg bg-navy-50 px-3 py-2 text-sm text-navy-800">You are logged in as an admin. Log in with a customer account to book.</p>
             ) : user ? (
-              <Link to={`/checkout/${o.id}`} className="btn-primary mt-4 w-full">Book now</Link>
+              <Link to={`/checkout/${o.id}`} className="btn-primary btn-lg mt-4 w-full"><Icon name="ticket" className="h-5 w-5" /> Book now</Link>
             ) : (
               <>
-                <Link to="/login" state={{ from: `/checkout/${o.id}` }} className="btn-primary mt-4 w-full">Log in to book</Link>
+                <Link to="/login" state={{ from: `/checkout/${o.id}` }} className="btn-primary btn-lg mt-4 w-full"><Icon name="lock" className="h-5 w-5" /> Log in to book</Link>
                 <p className="mt-2 text-center text-xs text-slate-500">
                   New here? <Link to="/register" state={{ from: `/checkout/${o.id}` }} className="font-semibold text-teal-700">Create an account</Link>
                 </p>

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ErrorState, PageHeader, Spinner, StatusBadge } from '../../components/ui';
+import { Icon } from '../../components/Icon';
 import { useApi } from '../../hooks/useApi';
 import { formatDateTime, formatINR } from '../../lib/format';
 import type { Booking } from '../../lib/types';
@@ -43,7 +44,7 @@ export default function AdminDashboard() {
       </div>
       <div className="mt-8 flex items-center justify-between">
         <h2 className="text-lg font-semibold text-navy-900">Latest bookings</h2>
-        <Link to="/admin/bookings" className="text-sm font-semibold text-teal-700">View all →</Link>
+        <Link to="/admin/bookings" className="btn-outline btn-sm">View all <Icon name="arrow-right" className="h-3.5 w-3.5" /></Link>
       </div>
       <div className="card mt-3 divide-y divide-slate-100">
         {recent.loading ? <Spinner /> : recent.data?.bookings.slice(0, 6).map((b) => (

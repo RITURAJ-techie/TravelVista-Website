@@ -3,7 +3,7 @@ import request from 'supertest';
 import { sql } from 'drizzle-orm';
 import { createApp } from '../src/app.js';
 import { db } from '../src/db/index.js';
-import { destinations, offerings, tourPackages, users } from '../src/db/schema.js';
+import { destinations, offerings, tourPackages, transportRoutes, users, type TransportMode } from '../src/db/schema.js';
 
 export const app = createApp();
 let counter = 0;
@@ -36,6 +36,22 @@ export async function createTourOffering(opts: { capacity?: number; pricePaise?:
     .values({ type: 'tour', tourPackageId: tour.id, startAt, endAt, pricePaise: opts.pricePaise ?? 1_000_000, capacity: opts.capacity ?? 10 })
     .returning();
   return { dest, tour, offering };
+}
+
+/** A bus/train/flight route + one dated departure, created directly in the DB. */
+export async function createRouteOffering(mode: TransportMode, opts: { capacity?: number; pricePaise?: number; from?: string } = {}) {
+  const tag = unique();
+  const [dest] = await db.insert(destinations).values({ name: `Dest ${tag}`, slug: `dest-${tag}`, state: 'Test', description: 'Test destination', imageUrl: 'https://example.com/x.jpg' }).returning();
+  const [route] = await db
+    .insert(transportRoutes)
+    .values({ mode, destinationId: dest.id, operator: 'Test Operator', serviceNumber: `T${tag}`.slice(0, 20), serviceClass: 'AC', departureCity: opts.from ?? 'Testpur', arrivalCity: `Dest ${tag}`, durationMinutes: 300 })
+    .returning();
+  const startAt = new Date(Date.now() + 7 * 86_400_000);
+  const [offering] = await db
+    .insert(offerings)
+    .values({ type: mode, routeId: route.id, startAt, endAt: new Date(startAt.getTime() + 300 * 60_000), pricePaise: opts.pricePaise ?? 100_000, capacity: opts.capacity ?? 40 })
+    .returning();
+  return { dest, route, offering };
 }
 
 export async function offeringRow(id: number) {

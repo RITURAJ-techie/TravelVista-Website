@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { Icon } from './Icon';
 
 const navItems = [
   { to: '/destinations', label: 'Destinations' },
   { to: '/flights', label: 'Flights' },
-  { to: '/hotels', label: 'Hotels' },
+  { to: '/trains', label: 'Trains' },
+  { to: '/buses', label: 'Buses' },
   { to: '/tours', label: 'Tours' },
   { to: '/contact', label: 'Contact' },
 ];
@@ -22,7 +24,7 @@ export function Logo({ light = false }: { light?: boolean }) {
 }
 
 function navClass({ isActive }: { isActive: boolean }) {
-  return `rounded-lg px-3 py-2 text-sm font-medium transition ${isActive ? 'bg-teal-50 text-teal-800' : 'text-slate-700 hover:bg-slate-100 hover:text-navy-900'}`;
+  return `inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ${isActive ? 'bg-teal-50 text-teal-700 ring-1 ring-teal-200 ring-inset' : 'text-slate-600 hover:bg-slate-100 hover:text-navy-900'}`;
 }
 
 export function Navbar() {
@@ -44,19 +46,20 @@ export function Navbar() {
       {user.role === 'admin' ? (
         <NavLink to="/admin" className={navClass}>Admin dashboard</NavLink>
       ) : (
-        <NavLink to="/my-bookings" className={navClass}>My bookings</NavLink>
+        <NavLink to="/my-bookings" className={navClass}><Icon name="ticket" /> My bookings</NavLink>
       )}
       <NavLink to="/profile" className={navClass}>
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-teal-400 to-navy-700 text-xs font-bold text-white">{user.name.charAt(0).toUpperCase()}</span>
         {user.name.split(' ')[0]}
       </NavLink>
-      <button onClick={doLogout} className="rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-100">
-        Log out
+      <button onClick={doLogout} className="btn-ghost btn-sm justify-start">
+        <Icon name="logout" /> Log out
       </button>
     </>
   ) : (
     <>
       <NavLink to="/login" className={navClass}>Log in</NavLink>
-      <Link to="/register" className="btn-primary">Sign up</Link>
+      <Link to="/register" className="btn-primary btn-sm">Sign up free <Icon name="arrow-right" className="h-3.5 w-3.5" /></Link>
     </>
   );
 
@@ -102,13 +105,14 @@ export function Footer() {
       <div className="container-page grid gap-8 py-10 sm:grid-cols-3">
         <div>
           <Logo light />
-          <p className="mt-3 text-sm text-slate-400">Flights, stays and guided tours across India — booked in minutes.</p>
+          <p className="mt-3 text-sm text-slate-400">Flights, trains, buses and guided tours across India — booked in minutes.</p>
         </div>
         <div className="text-sm">
           <p className="mb-2 font-semibold text-white">Explore</p>
           <ul className="space-y-1">
             <li><Link to="/flights" className="hover:text-teal-300">Flights</Link></li>
-            <li><Link to="/hotels" className="hover:text-teal-300">Hotels</Link></li>
+            <li><Link to="/trains" className="hover:text-teal-300">Trains</Link></li>
+            <li><Link to="/buses" className="hover:text-teal-300">Buses</Link></li>
             <li><Link to="/tours" className="hover:text-teal-300">Tour packages</Link></li>
           </ul>
         </div>

@@ -1,21 +1,20 @@
 /**
- * One reusable query that turns an offering row + its parent (flight/hotel/tour)
+ * One reusable query that turns an offering row + its parent (transport route or tour)
  * + destination into a flat, frontend-friendly object.
  */
 import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { db, type Tx } from '../db/index.js';
-import { destinations, flights, hotels, offerings, tourPackages } from '../db/schema.js';
+import { destinations, offerings, tourPackages, transportRoutes } from '../db/schema.js';
 
 /** destination_id of whichever parent the offering belongs to */
-export const offeringDestinationId = sql<number>`coalesce(${flights.destinationId}, ${hotels.destinationId}, ${tourPackages.destinationId})`;
+export const offeringDestinationId = sql<number>`coalesce(${transportRoutes.destinationId}, ${tourPackages.destinationId})`;
 
-/** Parent catalog item is still active (deactivating a hotel hides all its stays) */
-export const parentIsActive = sql<boolean>`coalesce(${flights.isActive}, ${hotels.isActive}, ${tourPackages.isActive})`;
+/** Parent catalog item is still active (deactivating a route hides all its departures) */
+export const parentIsActive = sql<boolean>`coalesce(${transportRoutes.isActive}, ${tourPackages.isActive})`;
 
 const selection = {
   offering: offerings,
-  flight: flights,
-  hotel: hotels,
+  route: transportRoutes,
   tour: tourPackages,
   destination: {
     id: destinations.id,
@@ -31,8 +30,7 @@ export function baseOfferingQuery(conn: typeof db | Tx = db) {
   return conn
     .select(selection)
     .from(offerings)
-    .leftJoin(flights, eq(offerings.flightId, flights.id))
-    .leftJoin(hotels, eq(offerings.hotelId, hotels.id))
+    .leftJoin(transportRoutes, eq(offerings.routeId, transportRoutes.id))
     .leftJoin(tourPackages, eq(offerings.tourPackageId, tourPackages.id))
     .innerJoin(destinations, eq(destinations.id, offeringDestinationId))
     .$dynamic();
@@ -45,17 +43,11 @@ export function toOfferingDto(row: Row) {
   let title = '';
   let subtitle = '';
   let imageUrl = row.destination.imageUrl;
-  let unitLabel = 'unit';
-  if (o.type === 'flight' && row.flight) {
-    title = `${row.flight.airline} ${row.flight.flightNumber}`;
-    subtitle = `${row.flight.departureCity} → ${row.flight.arrivalCity}`;
-    unitLabel = 'seat';
-  } else if (o.type === 'hotel' && row.hotel) {
-    const nights = Math.round((o.endAt.getTime() - o.startAt.getTime()) / 86_400_000);
-    title = row.hotel.name;
-    subtitle = `${nights} night${nights === 1 ? '' : 's'} · ${row.hotel.starRating}★ · ${row.destination.name}`;
-    imageUrl = row.hotel.imageUrl;
-    unitLabel = 'room';
+  let unitLabel = 'seat';
+  if (row.route) {
+    const r = row.route;
+    title = r.serviceName ? `${r.serviceName} ${r.serviceNumber}` : `${r.operator} ${r.serviceNumber}`;
+    subtitle = `${r.departureCity} → ${r.arrivalCity}${r.serviceClass ? ` · ${r.serviceClass}` : ''}`;
   } else if (o.type === 'tour' && row.tour) {
     title = row.tour.title;
     subtitle = `${row.tour.durationDays} days · ${row.destination.name}`;
@@ -82,8 +74,7 @@ export function toOfferingDto(row: Row) {
     hasStarted: o.startAt.getTime() <= now,
     hasEnded: o.endAt.getTime() <= now,
     bookable: o.isActive && row.parentActive && o.startAt.getTime() > now && o.capacity - o.bookedCount > 0,
-    flight: row.flight,
-    hotel: row.hotel,
+    route: row.route,
     tour: row.tour,
   };
 }

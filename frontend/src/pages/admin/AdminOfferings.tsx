@@ -5,14 +5,14 @@ import { api, errorMessage } from '../../lib/api';
 import { formatDateTime, formatINR, fromIstInput, typeLabel } from '../../lib/format';
 import type { Offering, OfferingType } from '../../lib/types';
 import { ActiveBadge, Table } from './AdminForm';
+import { Icon } from '../../components/Icon';
 
-type CatalogItem = { id: number; destinationName: string; isActive: boolean; airline?: string; flightNumber?: string; departureCity?: string; arrivalCity?: string; name?: string; title?: string };
-const catalogPath = { flight: 'flights', hotel: 'hotels', tour: 'tours' } as const;
-const itemLabel = (i: CatalogItem) => i.flightNumber ? `${i.airline} ${i.flightNumber} (${i.departureCity} → ${i.arrivalCity})` : `${i.name ?? i.title} — ${i.destinationName}`;
+type CatalogItem = { id: number; destinationName: string; isActive: boolean; mode?: string; operator?: string; serviceNumber?: string; serviceName?: string | null; departureCity?: string; arrivalCity?: string; title?: string };
+const itemLabel = (i: CatalogItem) => i.serviceNumber ? `${i.serviceName ?? i.operator} ${i.serviceNumber} (${i.departureCity} → ${i.arrivalCity})` : `${i.title} — ${i.destinationName}`;
 
 function CreateOffering({ onDone }: { onDone: (msg?: string) => void }) {
   const [type, setType] = useState<OfferingType>('tour');
-  const parents = useApi<{ items: CatalogItem[] }>(`/admin/${catalogPath[type]}`);
+  const parents = useApi<{ items: CatalogItem[] }>(type === 'tour' ? '/admin/tours' : '/admin/routes');
   const [form, setForm] = useState({ parentId: '', startAt: '', endAt: '', price: '', capacity: '' });
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -44,7 +44,8 @@ function CreateOffering({ onDone }: { onDone: (msg?: string) => void }) {
 
   const labels = {
     flight: ['Departure (IST)', 'Arrival (IST)', 'Price per seat (₹)', 'Seats'],
-    hotel: ['Check-in (IST)', 'Check-out (IST)', 'Price per room for full stay (₹)', 'Rooms'],
+    train: ['Departure (IST)', 'Arrival (IST)', 'Price per seat / berth (₹)', 'Seats / berths'],
+    bus: ['Departure (IST)', 'Arrival (IST)', 'Price per seat (₹)', 'Seats'],
     tour: ['Tour starts (IST)', 'Tour ends (IST)', 'Price per person (₹)', 'Spots'],
   }[type];
 
@@ -57,7 +58,8 @@ function CreateOffering({ onDone }: { onDone: (msg?: string) => void }) {
           <label className="label" htmlFor="o-type">Type</label>
           <select id="o-type" className="input" value={type} onChange={(e) => { setType(e.target.value as OfferingType); setForm((f) => ({ ...f, parentId: '' })); }}>
             <option value="flight">Flight departure</option>
-            <option value="hotel">Hotel stay</option>
+            <option value="train">Train departure</option>
+            <option value="bus">Bus departure</option>
             <option value="tour">Tour departure</option>
           </select>
         </div>
@@ -65,7 +67,7 @@ function CreateOffering({ onDone }: { onDone: (msg?: string) => void }) {
           <label className="label" htmlFor="o-parent">{typeLabel[type]}</label>
           <select id="o-parent" className="input" required value={form.parentId} onChange={set('parentId')}>
             <option value="">{parents.loading ? 'Loading…' : 'Select…'}</option>
-            {parents.data?.items.filter((i) => i.isActive).map((i) => <option key={i.id} value={i.id}>{itemLabel(i)}</option>)}
+            {parents.data?.items.filter((i) => i.isActive && (type === 'tour' || i.mode === type)).map((i) => <option key={i.id} value={i.id}>{itemLabel(i)}</option>)}
           </select>
         </div>
         <div><label className="label" htmlFor="o-start">{labels[0]}</label><input id="o-start" type="datetime-local" className="input" required value={form.startAt} onChange={set('startAt')} /></div>
@@ -100,8 +102,8 @@ function EditRow({ o, onDone }: { o: Offering; onDone: (msg?: string, isError?: 
     <div className="flex flex-wrap items-end gap-2">
       <div><label className="text-xs text-slate-500" htmlFor={`p-${o.id}`}>Price ₹</label><input id={`p-${o.id}`} type="number" min={1} step="0.01" className="input w-28 py-1" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
       <div><label className="text-xs text-slate-500" htmlFor={`c-${o.id}`}>Capacity (≥ {o.bookedCount})</label><input id={`c-${o.id}`} type="number" min={0} className="input w-24 py-1" value={capacity} onChange={(e) => setCapacity(e.target.value)} /></div>
-      <button className="btn-primary py-1.5" onClick={save} disabled={busy}>Save</button>
-      <button className="btn-outline py-1.5" onClick={() => onDone()}>Cancel</button>
+      <button className="btn-primary btn-sm" onClick={save} disabled={busy}><Icon name="check" className="h-3.5 w-3.5" /> Save</button>
+      <button className="btn-outline btn-sm" onClick={() => onDone()}>Cancel</button>
     </div>
   );
 }
@@ -131,14 +133,14 @@ export default function AdminOfferings() {
 
   return (
     <>
-      <PageHeader title="Offerings & availability" subtitle="Dated flights, hotel stays and tour departures. Prices and capacity live here.">
-        {!creating && <button className="btn-primary" onClick={() => setCreating(true)}>+ New offering</button>}
+      <PageHeader title="Offerings & availability" subtitle="Dated flight, train, bus and tour departures. Prices and capacity live here.">
+        {!creating && <button className="btn-primary" onClick={() => setCreating(true)}><Icon name="plus" /> New offering</button>}
       </PageHeader>
       {creating && <CreateOffering onDone={done} />}
       {flash && <div className="mb-4"><Alert kind={flash.kind}>{flash.text}</Alert></div>}
       <div className="mb-4 flex flex-wrap gap-3">
         <select className="input w-auto" value={type} onChange={(e) => setType(e.target.value as OfferingType | '')} aria-label="Type">
-          <option value="">All types</option><option value="flight">Flights</option><option value="hotel">Hotels</option><option value="tour">Tours</option>
+          <option value="">All types</option><option value="flight">Flights</option><option value="train">Trains</option><option value="bus">Buses</option><option value="tour">Tours</option>
         </select>
         <select className="input w-auto" value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Status">
           <option value="all">Active & inactive</option><option value="active">Active only</option><option value="inactive">Inactive only</option>
@@ -164,8 +166,10 @@ export default function AdminOfferings() {
               )}
               <td className="px-4 py-3"><ActiveBadge active={o.isActive} />{o.hasEnded && <p className="mt-1 text-xs">Past</p>}</td>
               <td className="px-4 py-3 whitespace-nowrap">
-                {editingId !== o.id && <button className="mr-3 font-semibold text-teal-700 hover:underline" onClick={() => { setEditingId(o.id); setFlash(undefined); }}>Edit</button>}
-                <button className="font-semibold text-slate-600 hover:underline" onClick={() => toggle(o)}>{o.isActive ? 'Deactivate' : 'Activate'}</button>
+                <div className="flex gap-2">
+                  {editingId !== o.id && <button className="btn-outline btn-sm" onClick={() => { setEditingId(o.id); setFlash(undefined); }}><Icon name="edit" className="h-3.5 w-3.5" /> Edit</button>}
+                  <button className={o.isActive ? 'btn-danger btn-sm' : 'btn-primary btn-sm'} onClick={() => toggle(o)}>{o.isActive ? 'Deactivate' : 'Activate'}</button>
+                </div>
               </td>
             </tr>
           ))}

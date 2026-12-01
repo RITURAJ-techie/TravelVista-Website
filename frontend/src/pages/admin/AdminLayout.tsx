@@ -7,7 +7,7 @@ const links = [
   { to: '/admin', label: 'Dashboard', end: true },
   { to: '/admin/bookings', label: 'Bookings' },
   { to: '/admin/offerings', label: 'Offerings & availability' },
-  { to: '/admin/catalog', label: 'Flights, hotels & tours' },
+  { to: '/admin/catalog', label: 'Routes & tour packages' },
   { to: '/admin/destinations', label: 'Destinations' },
   { to: '/admin/users', label: 'Users' },
   { to: '/admin/enquiries', label: 'Enquiries' },

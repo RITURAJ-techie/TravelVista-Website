@@ -1,7 +1,7 @@
 /**
  * Demo data. SAFE TO RE-RUN:
- *  - users, destinations, flights, hotels and tour packages are inserted with
- *    ON CONFLICT DO NOTHING on their natural unique keys (email, slug, flight number, name...)
+ *  - users, destinations, transport routes and tour packages are inserted with
+ *    ON CONFLICT DO NOTHING on their natural unique keys (email, slug, mode + service number, tour title...)
  *  - dated offerings are only created for a catalog item that has NO offerings yet,
  *    so re-running never duplicates them (even on a different day)
  *  - nothing is ever deleted, so existing bookings and payments are preserved
@@ -12,7 +12,7 @@ import bcrypt from 'bcryptjs';
 import { and, count, eq, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { db, pool, type Tx } from './index.js';
-import { bookings, destinations, flights, hotels, offerings, payments, tourPackages, users } from './schema.js';
+import { bookings, destinations, offerings, payments, tourPackages, transportRoutes, users, type TransportMode } from './schema.js';
 import { computePrice } from '../lib/pricing.js';
 
 const img = (id: string, w = 1200) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=70`;
@@ -47,28 +47,44 @@ const DESTINATIONS = [
     description: 'One of the world\'s oldest living cities: ghats, the evening Ganga aarti and narrow lanes full of history.' },
 ];
 
-// [flightNumber, airline, from, to, destinationSlug, minutes, basePriceRupees]
-const FLIGHTS: [string, string, string, string, string, number, number][] = [
-  ['6E-2141', 'IndiGo', 'Mumbai', 'Goa', 'goa', 70, 3899],
-  ['AI-883', 'Air India', 'Delhi', 'Goa', 'goa', 150, 6499],
-  ['UK-829', 'Vistara', 'Bengaluru', 'Goa', 'goa', 75, 4299],
-  ['6E-2312', 'IndiGo', 'Delhi', 'Jaipur', 'jaipur', 60, 2999],
-  ['AI-612', 'Air India', 'Mumbai', 'Jaipur', 'jaipur', 105, 4599],
-  ['9I-801', 'Alliance Air', 'Delhi', 'Kullu (Manali)', 'manali', 85, 7899],
-  ['6E-6411', 'IndiGo', 'Bengaluru', 'Kochi', 'kerala', 80, 3499],
-  ['AI-933', 'Air India', 'Delhi', 'Varanasi', 'varanasi', 90, 4199],
-];
+interface RouteSeed {
+  mode: TransportMode;
+  number: string;
+  operator: string;
+  name?: string;
+  cls: string;
+  from: string;
+  to: string;
+  slug: string;
+  minutes: number;
+  price: number; // rupees per seat
+  times: string[]; // IST departure time for each of the 3 dated departures
+  capacity: number;
+}
 
-// [name, destinationSlug, stars, address, amenities, imageId, pricePerNightRupees]
-const HOTELS: [string, string, number, string, string, string, number][] = [
-  ['Seabreeze Candolim Resort', 'goa', 4, 'Candolim Beach Road, North Goa', 'Pool, Breakfast, Wi-Fi, Beach access', 'photo-1566073771259-6a8506099945', 5500],
-  ['Palolem Palm Cottages', 'goa', 3, 'Palolem Beach, South Goa', 'Breakfast, Wi-Fi, Sea view', 'photo-1571003123894-1f0594d2b5d9', 3200],
-  ['Rambagh Heritage Haveli', 'jaipur', 5, 'Bhawani Singh Road, Jaipur', 'Pool, Spa, Breakfast, Wi-Fi, Heritage walk', 'photo-1542314831-068cd1dbfeeb', 9800],
-  ['Snow Valley Retreat', 'manali', 4, 'Old Manali Road, Manali', 'Mountain view, Heater, Breakfast, Wi-Fi', 'photo-1551882547-ff40c63fe5fa', 4800],
-  ['Backwater Bliss Resort', 'kerala', 4, 'Punnamada, Alleppey', 'Lake view, Ayurveda spa, Breakfast', 'photo-1520250497591-112f2f40a3f4', 6200],
-  ['Taj View Residency', 'agra', 3, 'Fatehabad Road, Agra', 'Rooftop Taj view, Breakfast, Wi-Fi', 'photo-1582719478250-c89cae4dc85b', 3600],
+const ROUTES: RouteSeed[] = [
+  // ---- flights
+  { mode: 'flight', number: '6E-2141', operator: 'IndiGo', cls: 'Economy', from: 'Mumbai', to: 'Goa', slug: 'goa', minutes: 70, price: 3899, times: ['06:15', '11:40', '18:05'], capacity: 40 },
+  { mode: 'flight', number: 'AI-883', operator: 'Air India', cls: 'Economy', from: 'Delhi', to: 'Goa', slug: 'goa', minutes: 150, price: 6499, times: ['07:10', '13:25', '19:45'], capacity: 40 },
+  { mode: 'flight', number: 'UK-829', operator: 'Vistara', cls: 'Economy', from: 'Bengaluru', to: 'Goa', slug: 'goa', minutes: 75, price: 4299, times: ['08:00', '12:30', '17:20'], capacity: 40 },
+  { mode: 'flight', number: '6E-2312', operator: 'IndiGo', cls: 'Economy', from: 'Delhi', to: 'Jaipur', slug: 'jaipur', minutes: 60, price: 2999, times: ['06:40', '14:10', '20:30'], capacity: 40 },
+  { mode: 'flight', number: 'AI-612', operator: 'Air India', cls: 'Economy', from: 'Mumbai', to: 'Jaipur', slug: 'jaipur', minutes: 105, price: 4599, times: ['09:15', '15:00', '21:10'], capacity: 40 },
+  { mode: 'flight', number: '9I-801', operator: 'Alliance Air', cls: 'Economy', from: 'Delhi', to: 'Kullu (Manali)', slug: 'manali', minutes: 85, price: 7899, times: ['06:50', '10:30', '07:05'], capacity: 40 },
+  { mode: 'flight', number: '6E-6411', operator: 'IndiGo', cls: 'Economy', from: 'Bengaluru', to: 'Kochi', slug: 'kerala', minutes: 80, price: 3499, times: ['07:30', '13:45', '19:15'], capacity: 40 },
+  { mode: 'flight', number: 'AI-933', operator: 'Air India', cls: 'Economy', from: 'Delhi', to: 'Varanasi', slug: 'varanasi', minutes: 90, price: 4199, times: ['08:20', '12:55', '18:40'], capacity: 40 },
+  // ---- trains (price per seat/berth in the listed class)
+  { mode: 'train', number: '12049', operator: 'Indian Railways', name: 'Gatimaan Express', cls: 'AC Chair Car (CC)', from: 'Delhi', to: 'Agra Cantt', slug: 'agra', minutes: 100, price: 755, times: ['08:10', '08:10', '08:10'], capacity: 72 },
+  { mode: 'train', number: '12015', operator: 'Indian Railways', name: 'Ajmer Shatabdi', cls: 'AC Chair Car (CC)', from: 'Delhi', to: 'Jaipur', slug: 'jaipur', minutes: 270, price: 885, times: ['06:10', '06:10', '06:10'], capacity: 72 },
+  { mode: 'train', number: '10111', operator: 'Indian Railways', name: 'Konkan Kanya Express', cls: 'AC 3 Tier (3A)', from: 'Mumbai', to: 'Madgaon (Goa)', slug: 'goa', minutes: 720, price: 1460, times: ['23:05', '23:05', '23:05'], capacity: 64 },
+  { mode: 'train', number: '22436', operator: 'Indian Railways', name: 'Vande Bharat Express', cls: 'AC Chair Car (CC)', from: 'Delhi', to: 'Varanasi', slug: 'varanasi', minutes: 480, price: 1755, times: ['06:00', '06:00', '06:00'], capacity: 78 },
+  { mode: 'train', number: '12677', operator: 'Indian Railways', name: 'Ernakulam Intercity', cls: 'AC 2 Tier (2A)', from: 'Bengaluru', to: 'Ernakulam (Kochi)', slug: 'kerala', minutes: 630, price: 1655, times: ['06:10', '06:10', '06:10'], capacity: 46 },
+  // ---- buses
+  { mode: 'bus', number: 'HRTC-201', operator: 'HRTC', name: 'Himsuta Volvo', cls: 'Volvo AC Semi-Sleeper', from: 'Delhi', to: 'Manali', slug: 'manali', minutes: 780, price: 1650, times: ['18:30', '19:30', '18:30'], capacity: 36 },
+  { mode: 'bus', number: 'PT-512', operator: 'Paulo Travels', cls: 'Volvo AC Sleeper', from: 'Mumbai', to: 'Panaji (Goa)', slug: 'goa', minutes: 660, price: 1399, times: ['19:00', '20:15', '19:00'], capacity: 30 },
+  { mode: 'bus', number: 'RSRTC-77', operator: 'RSRTC', name: 'Pink City Volvo', cls: 'Volvo AC Seater', from: 'Delhi', to: 'Jaipur', slug: 'jaipur', minutes: 330, price: 799, times: ['07:00', '13:00', '22:30'], capacity: 44 },
+  { mode: 'bus', number: 'KSRTC-AIR5', operator: 'KSRTC', name: 'Airavat Club Class', cls: 'Scania AC Multi-axle', from: 'Bengaluru', to: 'Kochi', slug: 'kerala', minutes: 600, price: 1249, times: ['20:30', '21:45', '20:30'], capacity: 44 },
+  { mode: 'bus', number: 'UPSRTC-19', operator: 'UPSRTC', name: 'Janrath AC', cls: 'AC Seater', from: 'Delhi', to: 'Agra', slug: 'agra', minutes: 240, price: 549, times: ['06:30', '09:30', '16:00'], capacity: 40 },
 ];
-
 // [title, destinationSlug, days, description, inclusions, imageId, pricePerPersonRupees]
 const TOURS: [string, string, number, string, string, string, number][] = [
   ['Goa Beaches & Old Goa Heritage', 'goa', 4, 'North and South Goa beaches, Basilica of Bom Jesus, a spice farm lunch and a Mandovi sunset cruise.', 'Hotel, Breakfast, AC transport, Guide, Cruise', 'photo-1507525428034-b723cf961d3e', 14999],
@@ -121,38 +137,30 @@ async function main() {
   const dests = await db.select().from(destinations);
   const destId = (slug: string) => dests.find((d) => d.slug === slug)!.id;
 
-  // ---- flights + departures
-  for (const [flightNumber, airline, from, to, slug, minutes, price] of FLIGHTS) {
-    await db.insert(flights).values({ flightNumber, airline, departureCity: from, arrivalCity: to, destinationId: destId(slug), durationMinutes: minutes }).onConflictDoNothing();
-    const [flight] = await db.select().from(flights).where(eq(flights.flightNumber, flightNumber));
+  // ---- flight, train and bus routes + their dated departures
+  for (const r of ROUTES) {
+    await db
+      .insert(transportRoutes)
+      .values({
+        mode: r.mode, operator: r.operator, serviceNumber: r.number, serviceName: r.name ?? null, serviceClass: r.cls,
+        departureCity: r.from, arrivalCity: r.to, destinationId: destId(r.slug), durationMinutes: r.minutes,
+      })
+      .onConflictDoNothing();
+    const [route] = await db
+      .select()
+      .from(transportRoutes)
+      .where(and(eq(transportRoutes.mode, r.mode), eq(transportRoutes.serviceNumber, r.number)));
     await db.transaction(async (tx) => {
-      if (await hasOfferings(tx, offerings.flightId, flight.id)) return;
-      const times = ['06:15', '11:40', '18:05'];
+      if (await hasOfferings(tx, offerings.routeId, route.id)) return;
       for (const [i, offset] of [5, 12, 26].entries()) {
-        const startAt = day(offset, times[i]);
-        const isSoldOutDemo = flightNumber === '6E-2141' && offset === 5;
+        const startAt = day(offset, r.times[i]);
+        const isSoldOutDemo = r.number === '6E-2141' && i === 0;
         const [o] = await tx.insert(offerings).values({
-          type: 'flight', flightId: flight.id, startAt, endAt: new Date(startAt.getTime() + minutes * 60_000),
-          pricePaise: rupees(price + i * 400), capacity: isSoldOutDemo ? 2 : 40,
+          type: r.mode, routeId: route.id, startAt, endAt: new Date(startAt.getTime() + r.minutes * 60_000),
+          pricePaise: rupees(r.price + i * Math.round(r.price * 0.08)), capacity: isSoldOutDemo ? 2 : r.capacity,
         }).returning();
-        // SOLD-OUT demo: Rahul holds both seats on the first Mumbai -> Goa departure
+        // SOLD-OUT demo: Rahul holds both seats on the first Mumbai -> Goa flight
         if (isSoldOutDemo) await seedBooking(tx, 'TV-DEMOSOLD', demo.rahul.id, o.id, o.pricePaise, 2);
-      }
-    });
-  }
-
-  // ---- hotels + dated stays (fixed check-in / check-out, price per room for the full stay)
-  for (const [name, slug, stars, address, amenities, imageId, perNight] of HOTELS) {
-    await db.insert(hotels).values({ name, destinationId: destId(slug), starRating: stars, address, amenities, imageUrl: img(imageId, 900),
-      description: `A ${stars}-star stay in ${dests.find((d) => d.slug === slug)!.name}. ${amenities}.` }).onConflictDoNothing();
-    const [hotel] = await db.select().from(hotels).where(and(eq(hotels.name, name), eq(hotels.destinationId, destId(slug))));
-    await db.transaction(async (tx) => {
-      if (await hasOfferings(tx, offerings.hotelId, hotel.id)) return;
-      for (const [checkIn, nights] of [[7, 3], [18, 2], [33, 4]]) {
-        await tx.insert(offerings).values({
-          type: 'hotel', hotelId: hotel.id, startAt: day(checkIn, '14:00'), endAt: day(checkIn + nights, '11:00'),
-          pricePaise: rupees(perNight * nights), capacity: 8,
-        });
       }
     });
   }
@@ -184,7 +192,8 @@ async function main() {
 
   const [{ n: offeringCount }] = await db.select({ n: count() }).from(offerings);
   const [{ n: bookingCount }] = await db.select({ n: count() }).from(bookings);
-  console.log(`Done. ${dests.length} destinations, ${offeringCount} offerings, ${bookingCount} bookings in the database.`);
+  const byMode = await db.select({ mode: transportRoutes.mode, n: count() }).from(transportRoutes).groupBy(transportRoutes.mode).orderBy(transportRoutes.mode);
+  console.log(`Done. ${dests.length} destinations, ${byMode.map((m) => `${m.n} ${m.mode} routes`).join(', ')}, ${offeringCount} offerings, ${bookingCount} bookings in the database.`);
   console.log('Demo logins:');
   for (const u of DEMO_USERS) console.log(`  ${u.role.padEnd(8)} ${u.email}  /  ${u.password}`);
 }

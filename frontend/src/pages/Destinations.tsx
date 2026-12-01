@@ -27,7 +27,7 @@ export default function Destinations() {
                 <p className="text-sm text-slate-500">{d.state}, {d.country}</p>
                 <p className="mt-2 line-clamp-2 text-sm text-slate-700">{d.description}</p>
                 <p className="mt-3 text-xs font-medium text-slate-500">
-                  {d.counts?.flight ?? 0} flights · {d.counts?.hotel ?? 0} hotel stays · {d.counts?.tour ?? 0} tour departures
+                  {d.counts?.flight ?? 0} flights · {d.counts?.train ?? 0} trains · {d.counts?.bus ?? 0} buses · {d.counts?.tour ?? 0} tour departures
                 </p>
               </div>
             </Link>
