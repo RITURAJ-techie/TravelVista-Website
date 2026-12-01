@@ -75,3 +75,29 @@
 @utility container-page {
   @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
 }
+
+/* ---------- Header navigation links ----------
+   Hover: teal tint background, teal text, the icon lifts, and a gradient underline grows from the left.
+   Active page (NavLink sets aria-current="page"): solid teal gradient pill. */
+@utility nav-link {
+  @apply relative inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 transition-all duration-200
+    after:absolute after:inset-x-3 after:bottom-1 after:h-0.5 after:origin-left after:scale-x-0 after:rounded-full after:bg-gradient-to-r after:from-teal-500 after:to-cyan-500 after:transition-transform after:duration-300
+    hover:bg-teal-50 hover:text-teal-700 hover:after:scale-x-100
+    focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:outline-none
+    aria-[current=page]:bg-gradient-to-r aria-[current=page]:from-teal-500 aria-[current=page]:to-cyan-600 aria-[current=page]:text-white aria-[current=page]:shadow-md aria-[current=page]:shadow-teal-600/30 aria-[current=page]:after:scale-x-0;
+}
+
+/* ---------- Doodle animation ---------- */
+@keyframes doodle-float {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-10px) rotate(2deg); }
+}
+@utility animate-float {
+  animation: doodle-float 7s ease-in-out infinite;
+}
+@utility animate-float-slow {
+  animation: doodle-float 11s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-float, .animate-float-slow { animation: none; }
+}

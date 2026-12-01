@@ -263,6 +263,48 @@ describe('admin rules', () => {
     expect(mine.body.bookings[0].unitPricePaise).toBe(1_000_000); // price at booking time is preserved
   });
 
+  it('filters bookings by trip phase and lets an admin cancel with a refund', async () => {
+    const upcoming = await createTourOffering({ capacity: 5 });
+    const past = await createTourOffering({ capacity: 5 });
+    const c = await registerCustomer();
+    const b1 = (await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: upcoming.offering.id, quantity: 2 })).body.booking;
+    const b2 = (await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: past.offering.id, quantity: 1 })).body.booking;
+    await db.execute(`update offerings set start_at = now() - interval '6 days', end_at = now() - interval '3 days' where id = ${past.offering.id}`);
+    const adminTok = await adminToken();
+
+    const ids = async (phase: string) =>
+      (await request(app).get('/api/admin/bookings').query({ phase, q: c.email }).set(auth(adminTok))).body.bookings.map((b: { id: number }) => b.id);
+    expect(await ids('upcoming')).toEqual([b1.id]);
+    expect(await ids('completed')).toEqual([b2.id]);
+    expect(await ids('in_progress')).toEqual([]);
+
+    // Customers cannot use the admin cancel endpoint
+    expect((await request(app).post(`/api/admin/bookings/${b1.id}/cancel`).set(auth(c.token))).status).toBe(403);
+    const cancelled = await request(app).post(`/api/admin/bookings/${b1.id}/cancel`).set(auth(adminTok));
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.body.refundPaise).toBe(b1.totalPaise);
+    expect(cancelled.body.payment.description).toMatch(/admin/);
+    expect((await offeringRow(upcoming.offering.id)).booked_count).toBe(0);
+    expect((await request(app).post(`/api/admin/bookings/${b1.id}/cancel`).set(auth(adminTok))).status).toBe(409);
+    // A completed trip cannot be cancelled
+    expect((await request(app).post(`/api/admin/bookings/${b2.id}/cancel`).set(auth(adminTok))).status).toBe(409);
+
+    const stats = await request(app).get('/api/admin/stats').set(auth(adminTok));
+    expect(stats.body.bookings.completed).toBeGreaterThanOrEqual(1);
+  });
+
+  it('accepts only Instagram post/reel links for tours', async () => {
+    const { tour } = await createTourOffering();
+    const adminTok = await adminToken();
+    const bad = await request(app).patch(`/api/admin/tours/${tour.id}`).set(auth(adminTok)).send({ instagramUrl: 'https://evil.example.com/x' });
+    expect(bad.status).toBe(400);
+    const ok = await request(app).patch(`/api/admin/tours/${tour.id}`).set(auth(adminTok)).send({ instagramUrl: 'https://www.instagram.com/p/DW6-ClwkllI/' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.tour.instagramUrl).toBe('https://www.instagram.com/p/DW6-ClwkllI/');
+    const cleared = await request(app).patch(`/api/admin/tours/${tour.id}`).set(auth(adminTok)).send({ instagramUrl: '' });
+    expect(cleared.body.tour.instagramUrl).toBeNull();
+  });
+
   it('dashboard revenue equals charges minus refunds', async () => {
     const adminTok = await adminToken();
     const stats = await request(app).get('/api/admin/stats').set(auth(adminTok));

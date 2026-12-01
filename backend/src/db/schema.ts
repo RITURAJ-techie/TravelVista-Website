@@ -81,9 +81,12 @@ export const transportRoutes = pgTable(
     serviceNumber: varchar('service_number', { length: 20 }).notNull(), // 6E-2141, 12049, HRTC-201
     serviceName: varchar('service_name', { length: 100 }), // e.g. "Gatimaan Express" (optional)
     serviceClass: varchar('service_class', { length: 60 }).notNull().default(''), // Economy, 3A AC, Volvo AC Sleeper
-    departureCity: varchar('departure_city', { length: 100 }).notNull(),
+    departureCity: varchar('departure_city', { length: 100 }).notNull(), // city used by the "From" filter
+    departurePoint: varchar('departure_point', { length: 100 }), // exact station / terminal, e.g. "New Delhi (NDLS)"
     arrivalCity: varchar('arrival_city', { length: 100 }).notNull(),
     durationMinutes: integer('duration_minutes').notNull(),
+    // Where the data came from, e.g. "Timetable: DataMeet open data (CC0, c. 2016). Fare estimated."
+    sourceNote: varchar('source_note', { length: 200 }),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: createdAt(),
   },
@@ -108,12 +111,15 @@ export const tourPackages = pgTable(
     durationDays: integer('duration_days').notNull(),
     inclusions: text('inclusions').notNull().default(''),
     imageUrl: text('image_url').notNull(),
+    // Optional public Instagram post/reel shown on the tour page with Instagram's official embed
+    instagramUrl: text('instagram_url'),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: createdAt(),
   },
   (t) => [
     uniqueIndex('tour_packages_destination_title_unique').on(t.destinationId, t.title),
     check('tour_packages_duration_positive', sql`${t.durationDays} > 0`),
+    check('tour_packages_instagram_url_valid', sql`${t.instagramUrl} IS NULL OR ${t.instagramUrl} ~ '^https://(www\\.)?instagram\\.com/(p|reel)/[A-Za-z0-9_-]+/?'`),
   ],
 );
 

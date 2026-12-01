@@ -7,7 +7,7 @@ import { bookings, destinations, enquiries, offerings, payments, tourPackages, T
 import { AppError } from '../lib/errors.js';
 import { dateOnly, idParam, istEndOfDay, istStartOfDay, patchSchema } from '../lib/validation.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
-import { bookingsWithDetails } from '../services/bookingService.js';
+import { bookingsWithDetails, cancelBooking } from '../services/bookingService.js';
 import { findOfferingById, findOfferings, offeringDestinationId } from '../services/offeringQuery.js';
 
 export const adminRouter = Router();
@@ -30,12 +30,24 @@ adminRouter.get('/stats', async (_req, res) => {
     .from(offerings)
     .where(and(eq(offerings.isActive, true), sql`${offerings.startAt} > now()`));
   const [{ newEnquiries }] = await db.select({ newEnquiries: count() }).from(enquiries).where(eq(enquiries.status, 'new'));
+  const [phases] = await db
+    .select({
+      upcoming: sql<number>`count(*) filter (where ${offerings.startAt} > now())::int`,
+      inProgress: sql<number>`count(*) filter (where ${offerings.startAt} <= now() and ${offerings.endAt} > now())::int`,
+      completed: sql<number>`count(*) filter (where ${offerings.endAt} <= now())::int`,
+    })
+    .from(bookings)
+    .innerJoin(offerings, eq(offerings.id, bookings.offeringId))
+    .where(eq(bookings.status, 'confirmed'));
   res.json({
     bookings: {
       total: byStatus('confirmed') + byStatus('cancelled') + byStatus('payment_failed'),
       confirmed: byStatus('confirmed'),
       cancelled: byStatus('cancelled'),
       paymentFailed: byStatus('payment_failed'),
+      upcoming: phases.upcoming,
+      inProgress: phases.inProgress,
+      completed: phases.completed,
     },
     chargesPaise: money.charges,
     refundsPaise: money.refunds,
@@ -87,6 +99,7 @@ const RouteSchema = z.object({
   serviceName: optionalText(100), // e.g. Gatimaan Express
   serviceClass: z.string().trim().max(60).default(''), // Economy, 3A AC, Volvo AC Sleeper
   departureCity: z.string().trim().min(2).max(100),
+  departurePoint: optionalText(100), // station / airport / bus terminal
   arrivalCity: z.string().trim().min(2).max(100),
   durationMinutes: z.coerce.number().int().min(10).max(4320),
   isActive: z.boolean().default(true),
@@ -98,6 +111,13 @@ const TourSchema = z.object({
   durationDays: z.coerce.number().int().min(1).max(60),
   inclusions: z.string().trim().max(2000).default(''),
   imageUrl: url,
+  instagramUrl: z
+    .string()
+    .trim()
+    .regex(/^https:\/\/(www\.)?instagram\.com\/(p|reel)\/[A-Za-z0-9_-]+\/?/, 'Use a public Instagram post or reel link, e.g. https://www.instagram.com/p/ABC123/')
+    .optional()
+    .nullable()
+    .or(z.literal('').transform(() => null)),
   isActive: z.boolean().default(true),
 });
 
@@ -224,6 +244,8 @@ adminRouter.get('/bookings', async (req, res) => {
   const f = z
     .object({
       status: z.enum(['confirmed', 'cancelled', 'payment_failed']).optional(),
+      // Trip phase, derived from dates (only for confirmed bookings): what customers see as Upcoming / In progress / Completed
+      phase: z.enum(['upcoming', 'in_progress', 'completed']).optional(),
       type: z.enum(['flight', 'bus', 'train', 'tour']).optional(),
       q: z.string().trim().max(100).optional(), // reference or customer email/name
       from: dateOnly.optional(),
@@ -233,6 +255,15 @@ adminRouter.get('/bookings', async (req, res) => {
   const conditions: (SQL | undefined)[] = [];
   if (f.status) conditions.push(eq(bookings.status, f.status));
   if (f.type) conditions.push(sql`${bookings.offeringId} in (select id from offerings where type = ${f.type})`);
+  if (f.phase) {
+    conditions.push(eq(bookings.status, 'confirmed'));
+    const when = {
+      upcoming: sql`o.start_at > now()`,
+      in_progress: sql`o.start_at <= now() and o.end_at > now()`,
+      completed: sql`o.end_at <= now()`,
+    }[f.phase];
+    conditions.push(sql`${bookings.offeringId} in (select o.id from offerings o where ${when})`);
+  }
   if (f.from) conditions.push(gte(bookings.createdAt, istStartOfDay(f.from)));
   if (f.to) conditions.push(lte(bookings.createdAt, istEndOfDay(f.to)));
   if (f.q) {
@@ -249,6 +280,12 @@ adminRouter.get('/bookings', async (req, res) => {
   res.json({
     bookings: list.slice(0, 500).map((b) => ({ ...b, customer: people.find((p) => p.id === b.userId) })),
   });
+});
+
+/** Admin cancels an upcoming booking on the customer's behalf: same transaction rules, full refund. */
+adminRouter.post('/bookings/:id/cancel', async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  res.json(await cancelBooking(null, id));
 });
 
 // ---------------------------------------------------------------- users & enquiries

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
+import { InstagramEmbed } from '../components/InstagramEmbed';
 import { AvailabilityBadge, BackLink, ErrorState, SmartImage, Spinner, Stars } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
@@ -50,6 +51,7 @@ export default function OfferingDetail() {
             {r && (
               <>
                 <Fact label="Route" value={`${r.departureCity} → ${r.arrivalCity}`} />
+                {r.departurePoint && <Fact label={o.type === 'train' ? 'From station' : o.type === 'flight' ? 'From airport' : 'Boarding point'} value={r.departurePoint} />}
                 <Fact label="Departs" value={formatDateTime(o.startAt)} />
                 <Fact label="Arrives" value={formatDate(o.endAt) === formatDate(o.startAt) ? formatTime(o.endAt) : formatDateTime(o.endAt)} />
                 <Fact label="Duration" value={formatDuration(r.durationMinutes)} />
@@ -67,11 +69,23 @@ export default function OfferingDetail() {
             )}
             <Fact label="Availability" value={`${o.remaining} of ${o.capacity} ${unit}s left`} />
           </dl>
+          {r?.sourceNote && (
+            <p className="mt-4 flex items-start gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">
+              <Icon name="clock" className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {r.sourceNote} Running days are not in the dataset, so demo dates are used.
+            </p>
+          )}
           {o.tour && (
             <div className="mt-6 space-y-2 text-slate-700">
               <p>{o.tour.description}</p>
               {o.tour.inclusions && <p><span className="font-semibold">Includes:</span> {o.tour.inclusions}</p>}
             </div>
+          )}
+
+          {o.tour?.instagramUrl && (
+            <section className="mt-10">
+              <h2 className="mb-3 text-xl font-bold text-navy-900">See it for yourself</h2>
+              <InstagramEmbed url={o.tour.instagramUrl} title={`${o.tour.title} on Instagram`} />
+            </section>
           )}
 
           {o.type === 'tour' && (

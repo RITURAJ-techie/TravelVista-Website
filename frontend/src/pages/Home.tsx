@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Birds, Cloud, Compass, HotAirBalloon, Mountains, PalmTree, PaperPlane, RouteLine, Suitcase, TrainDoodle } from '../components/Doodles';
 import { Icon } from '../components/Icon';
 import { OfferingCard } from '../components/OfferingCard';
 import { EmptyState, ErrorState, SkeletonGrid, SmartImage } from '../components/ui';
@@ -114,9 +115,20 @@ export default function Home() {
   return (
     <>
       <section className="relative isolate overflow-hidden bg-navy-900">
-        <SmartImage src={HERO_IMAGE} alt="" className="absolute inset-0 -z-10 h-full w-full opacity-40" />
+        {/* Background photo; if it cannot load, the navy background is shown instead */}
+        <img src={HERO_IMAGE} alt="" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-40" onError={(e) => (e.currentTarget.style.display = 'none')} />
         <div className="absolute inset-0 -z-10 bg-gradient-to-b from-navy-950/60 via-navy-900/40 to-navy-900" />
-        <div className="container-page py-16 text-center sm:py-24">
+        {/* Doodles in the empty space either side of the headline */}
+        <div className="pointer-events-none absolute inset-0 -z-0 hidden text-white/25 md:block" aria-hidden>
+          <PaperPlane className="animate-float absolute top-10 left-[4%] w-52 lg:w-64" />
+          <Cloud className="animate-float-slow absolute top-40 left-[14%] w-24 text-white/15" />
+          <Mountains className="absolute bottom-6 left-[2%] w-56 text-teal-300/25 lg:w-72" />
+          <HotAirBalloon className="animate-float absolute top-12 right-[7%] w-20 text-teal-300/40 lg:w-24" />
+          <Birds className="animate-float-slow absolute top-44 right-[18%] w-20" />
+          <Cloud className="animate-float-slow absolute top-6 right-[24%] w-28 text-white/15" />
+          <PalmTree className="absolute right-[3%] bottom-4 w-24 text-teal-300/25 lg:w-28" />
+        </div>
+        <div className="relative container-page py-16 text-center sm:py-24">
           <p className="text-sm font-semibold tracking-widest text-teal-300 uppercase">Discover India</p>
           <h1 className="mx-auto mt-3 max-w-3xl text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
             Beaches, palaces and mountains — <span className="text-teal-300">one trip away.</span>
@@ -165,16 +177,26 @@ export default function Home() {
         </div>
       </section>
 
+      {/* Dashed "route on a map" doodle as a divider */}
+      <div className="container-page mt-12 hidden text-teal-600/30 sm:block" aria-hidden>
+        <RouteLine className="mx-auto w-full max-w-4xl" />
+      </div>
+
       <OfferingTabs />
 
       <section className="container-page mt-16">
-        <div className="grid gap-4 rounded-2xl bg-navy-900 p-8 text-white sm:grid-cols-3">
+        <div className="relative grid gap-4 overflow-hidden rounded-2xl bg-navy-900 p-8 text-white sm:grid-cols-3">
+          <div className="pointer-events-none absolute inset-0 hidden text-white/10 md:block" aria-hidden>
+            <TrainDoodle className="absolute -bottom-2 left-1/3 w-64" />
+            <Compass className="animate-float-slow absolute -top-6 right-6 w-24" />
+            <Suitcase className="absolute -bottom-4 -left-2 w-20 -rotate-12" />
+          </div>
           {[
             ['Live availability', 'Flight, train and bus seats and tour spots update the moment someone books.'],
             ['Transparent pricing', 'Prices in INR with a clear GST breakdown before you pay.'],
             ['Flexible bookings', 'Change quantity or cancel upcoming trips with instant refunds.'],
           ].map(([t, d]) => (
-            <div key={t}>
+            <div key={t} className="relative">
               <p className="font-semibold text-teal-300">{t}</p>
               <p className="mt-1 text-sm text-slate-300">{d}</p>
             </div>

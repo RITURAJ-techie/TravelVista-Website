@@ -14,7 +14,8 @@ const routeFields = (mode: OfferingType): Field[] => [
   { name: 'serviceNumber', label: mode === 'flight' ? 'Flight number' : mode === 'train' ? 'Train number' : 'Bus service number', required: true },
   { name: 'serviceName', label: mode === 'train' ? 'Train name' : 'Service name (optional)', help: mode === 'train' ? 'e.g. Gatimaan Express' : mode === 'bus' ? 'e.g. Himsuta Volvo' : 'Usually left empty for flights' },
   { name: 'serviceClass', label: mode === 'flight' ? 'Cabin' : mode === 'train' ? 'Class' : 'Coach type', help: mode === 'train' ? 'e.g. AC 3 Tier (3A)' : mode === 'bus' ? 'e.g. Volvo AC Sleeper' : 'e.g. Economy' },
-  { name: 'departureCity', label: 'Departure city', required: true },
+  { name: 'departureCity', label: 'Departure city', required: true, help: 'Used by the “From” filter, e.g. Delhi' },
+  { name: 'departurePoint', label: mode === 'train' ? 'From station' : mode === 'flight' ? 'From airport' : 'Boarding point', help: mode === 'train' ? 'e.g. New Delhi (NDLS)' : mode === 'flight' ? 'e.g. Delhi Airport (DEL)' : 'e.g. Delhi ISBT Kashmere Gate' },
   { name: 'arrivalCity', label: 'Arrival city / station', required: true },
   { name: 'durationMinutes', label: 'Journey time (minutes)', type: 'number', required: true },
 ];
@@ -23,10 +24,11 @@ const tourFields: Field[] = [
   { name: 'durationDays', label: 'Duration (days)', type: 'number', required: true },
   { name: 'imageUrl', label: 'Image URL', type: 'url', required: true },
   { name: 'inclusions', label: 'Inclusions', full: true },
+  { name: 'instagramUrl', label: 'Instagram post or reel (optional)', type: 'url', full: true, help: 'A public post shown on the tour page with Instagram’s embed, e.g. https://www.instagram.com/p/DW6-ClwkllI/' },
   { name: 'description', label: 'Description', type: 'textarea', required: true },
 ];
-const routeBlank: FormValues = { operator: '', serviceNumber: '', serviceName: '', serviceClass: '', departureCity: '', arrivalCity: '', durationMinutes: 120 };
-const tourBlank: FormValues = { title: '', durationDays: 3, imageUrl: '', inclusions: '', description: '' };
+const routeBlank: FormValues = { operator: '', serviceNumber: '', serviceName: '', serviceClass: '', departureCity: '', departurePoint: '', arrivalCity: '', durationMinutes: 120 };
+const tourBlank: FormValues = { title: '', durationDays: 3, imageUrl: '', inclusions: '', instagramUrl: '', description: '' };
 
 export default function AdminCatalog() {
   const [kind, setKind] = useState<OfferingType>('flight');

@@ -101,7 +101,7 @@ cd backend; docker compose up -d --wait; npm run dev
 cd frontend; npm run dev
 ```
 
-**Upgrading from the earlier hotels version?** Pull the new code, then from `backend/` run `npm run db:migrate` followed by `npm run db:seed`. Migration `0001_transport_routes` turns `flights` into `transport_routes` (your existing flights and their bookings are kept), removes hotels and any hotel bookings with their payments, and the seed adds the train and bus routes.
+**After every `git pull`**, run `npm install`, `npm run db:migrate` and `npm run db:seed` in `backend/`, and `npm install` in `frontend/`. Migrations upgrade your existing database in place, and the seed only adds what is missing. Migration `0001_transport_routes` turns `flights` into `transport_routes` (your existing flights and their bookings are kept) and removes hotels along with any hotel bookings and their payments. Migration `0002` adds station names, data-source notes and tour Instagram links. Trains you seeded before this version stay alongside the new dataset trains.
 
 Stop PostgreSQL with `docker compose stop` (from `backend/`). Your data is kept in the named volume `travelvista_pgdata`. To wipe everything and start again from an empty database:
 
@@ -145,7 +145,8 @@ These are local demo accounts only. Public registration **always** creates a `cu
 ### Demo data highlights
 
 - 6 destinations: **Goa, Jaipur, Manali, Kerala** (featured), Agra, Varanasi
-- 8 flight routes (IndiGo, Air India…), 5 train routes (Gatimaan Express, Ajmer Shatabdi, Vande Bharat…), 5 bus routes (HRTC Himsuta Volvo, KSRTC Airavat…), 6 tour packages, and 73 dated offerings, all in the future relative to the day you seed
+- 8 flight routes (IndiGo, Air India…), **21 real trains** from open Indian Railways data (Shatabdi, Rajdhani, Duronto, Garib Rath, Poorva Express…, see [Train data](#train-data)), 5 bus routes (HRTC Himsuta Volvo, KSRTC Airavat…), 6 tour packages, and 121 dated offerings, all in the future relative to the day you seed
+- The *Varanasi Ghats & Ganga Aarti* tour shows an Instagram post of the Ganga Aarti (Instagram's official embed)
 - **Sold out:** IndiGo 6E-2141 Mumbai → Goa (first departure), both seats held by Rahul (`TV-DEMOSOLD`)
 - **Last spot:** the first *Royal Jaipur Explorer* departure has exactly 1 spot (good for the race-condition demo)
 - **Completed tour:** Priya travelled on a past *Goa Beaches & Old Goa Heritage* departure (`TV-DEMOPAST`), so she can leave a review
@@ -161,11 +162,31 @@ The seed is **safe to rerun**: it uses `ON CONFLICT DO NOTHING` on natural keys 
 | backend | `npm run db:migrate` | Apply migrations to `DATABASE_URL` |
 | backend | `npm run db:seed` | Insert demo data (idempotent) |
 | backend | `npm run db:studio` | Open Drizzle Studio on the same database |
+| backend | `npm run data:trains` | Rebuild `src/db/data/trains.json` from the DataMeet railway dataset (downloads ~100 MB once) |
 | backend | `npm run typecheck` | TypeScript check (source and tests) |
 | backend | `npm test` | Integration tests (creates and uses `travelvista_test`) |
 | backend | `npm run build` / `npm start` | Compile to `dist/` and run in production mode |
 | frontend | `npm run dev` | Vite dev server on port 5173 |
 | frontend | `npm run build` | Typecheck and build static files to `frontend/dist` |
+
+### Train data
+
+The trains are **real Indian Railways services** taken from the open [DataMeet Indian Railways dataset](https://github.com/datameet/railways), which is public domain (CC0). Kaggle needs a login and IRCTC does not allow automated downloads, so this open dataset was used instead.
+
+`npm run data:trains` (script: `backend/scripts/build-train-data.ts`) does the following:
+
+1. Downloads `trains.json`, `schedules.json` and `stations.json` (about 100 MB) into `backend/.cache/datameet`. That folder is ignored by git. You can also pass a folder that already has the files: `npm run data:trains -- C:\data\railways`.
+2. Walks each train's real stop-by-stop schedule and finds a segment from one of our cities (Delhi, Mumbai, Bengaluru, Kolkata, Chennai) to a destination station (Goa, Jaipur, Agra, Varanasi, Kerala). Manali has no railway station.
+3. Keeps the 2 fastest Express / Superfast / Rajdhani / Shatabdi / Duronto trains per city pair with journeys under 26 hours, and writes them to `backend/src/db/data/trains.json`. That file is committed, so the seed works offline.
+
+**What is real and what is estimated:**
+
+| Real (from the dataset) | Estimated or demo |
+|---|---|
+| Train number and name, boarding station, destination station, departure time, journey time, coach classes | **Fare.** The dataset has no fares, so it is calculated from the distance (sum of the distances between consecutive stops) with per-km rates for each class. |
+| | **Dates.** Running days are not in the dataset, so each train gets demo departures 5, 12 and 26 days from seeding. The timetable is a snapshot from around 2016. |
+
+Train pages show this as a note. Live IRCTC availability and fares are listed under future enhancements.
 
 ---
 
@@ -239,11 +260,13 @@ erDiagram
         int destination_id FK
         varchar operator "IndiGo, Indian Railways, HRTC"
         varchar service_number "6E-2141, 12049, HRTC-201"
-        varchar service_name "Gatimaan Express (optional)"
+        varchar service_name "Ajmer Shatabdi (optional)"
         varchar service_class "Economy, 3A AC, Volvo Sleeper"
         varchar departure_city
+        varchar departure_point "New Delhi (NDLS)"
         varchar arrival_city
         int duration_minutes
+        varchar source_note "data source / fare estimate"
         boolean is_active
     }
     tour_packages {
@@ -251,6 +274,7 @@ erDiagram
         int destination_id FK
         varchar title
         int duration_days
+        text instagram_url "optional public post"
         boolean is_active
     }
     offerings {
@@ -424,7 +448,8 @@ Base URL: `http://localhost:4000/api`. Errors are returned as `{ "error": { "cod
 | GET / POST / PATCH | `/admin/destinations[/:id]` | admin | Manage destinations |
 | GET / POST / PATCH | `/admin/routes[/:id]` (body includes `mode`), `/admin/tours[/:id]` | admin | Manage flight / train / bus routes and tour packages |
 | GET / POST / PATCH | `/admin/offerings[/:id]` | admin | Dated offerings: price, capacity, dates, activate / deactivate |
-| GET | `/admin/bookings?status=&type=&q=&from=&to=` | admin | Filter all bookings |
+| GET | `/admin/bookings?status=&phase=upcoming\|in_progress\|completed&type=&q=&from=&to=` | admin | Filter all bookings (phase = trip dates of confirmed bookings) |
+| POST | `/admin/bookings/:id/cancel` | admin | Cancel an upcoming booking for the customer (same transaction rules, full refund) |
 | GET | `/admin/users` | admin | Registered users |
 | GET / PATCH | `/admin/enquiries[/:id]` | admin | Read enquiries, mark as read / new |
 
@@ -521,8 +546,8 @@ UPDATE offerings SET booked_count = capacity + 1 WHERE id = 1;
 7. **Change the quantity.** In **My bookings**, choose **Change quantity → 3**. Re-run the query: there is a second `charge` for the difference and `booked_count` went up by 1.
 8. **Cancel.** Click **Cancel booking**. Re-run the query: the status is `cancelled`, `cancelled_at` is set, there is **one** `refund` row for the full net amount, and `booked_count` is back to its original value. Clicking cancel again (or calling the API again) returns "already cancelled" and nothing changes.
 9. **Review.** On the completed `TV-DEMOPAST` booking, click **Rate & review**. A second review of the same tour is rejected.
-10. **Admin.** Log out and log in as `admin@travelvista.local` / `Admin@123`. Show the dashboard totals (net revenue = charges − refunds, matching the SQL query), filter bookings by your reference, try lowering 6E-2141's capacity to 1 in **Offerings** (rejected: 2 already booked), deactivate an offering, and read the enquiry from the Contact page.
-11. **Run the automated proof:** `npm test` in `backend/`. It runs 18 tests, including 8 customers racing for 1 spot (exactly 1 wins) and 3 simultaneous cancels (exactly 1 refund).
+10. **Admin.** Log out and log in as `admin@travelvista.local` / `Admin@123`. Show the dashboard totals (net revenue = charges − refunds, matching the SQL query). Click the **Upcoming / Completed / Cancelled** tiles, or the status chips on **Bookings**, to filter. Upcoming, In progress and Completed are worked out from the travel dates, so they can't be set by hand. Use **Cancel & refund** on an upcoming booking to cancel it for the customer. Then filter bookings by your reference, try lowering 6E-2141's capacity to 1 in **Offerings** (rejected: 2 already booked), deactivate an offering, and read the enquiry from the Contact page.
+11. **Run the automated proof:** `npm test` in `backend/`. It runs 20 tests, including 8 customers racing for 1 spot (exactly 1 wins) and 3 simultaneous cancels (exactly 1 refund).
 
 ---
 
@@ -532,11 +557,14 @@ Checked in a clean Linux container with Node 22, Docker and PostgreSQL 16 (`post
 
 | Check | Result |
 |---|---|
-| Fresh database: `docker compose down -v` → `up` → `db:migrate` → `db:seed` | ✅ 9 tables, 6 destinations, 18 routes (8 flight, 5 train, 5 bus), 73 offerings, 2 demo bookings |
-| Upgrading an existing database (migration `0001`) | ✅ flights kept as flight routes, hotel stays and their bookings/payments removed; resulting schema identical to a fresh build |
+| Fresh database: `docker compose down -v` → `up` → `db:migrate` → `db:seed` | ✅ 9 tables, 6 destinations, 34 routes (8 flight, 21 train, 5 bus), 121 offerings, 2 demo bookings |
+| Upgrading an existing database (migrations `0001`, `0002`) | ✅ flights kept as flight routes, hotel stays and their bookings/payments removed; resulting schema identical to a fresh build |
 | Seed re-run | ✅ same counts, no duplicates, bookings kept |
 | `npm run typecheck` (backend), `npm run build` (frontend) | ✅ |
-| `npm test` (18 integration tests on real PostgreSQL) | ✅ all pass |
+| `npm test` (20 integration tests on real PostgreSQL) | ✅ all pass |
+| `npm run data:trains` (download and extract from DataMeet) | ✅ 5,208 trains scanned, 21 written; re-running gives identical output |
+| Admin booking filters by phase (Upcoming / In progress / Completed), admin cancel with refund (customers get 403) | ✅ test + browser |
+| Tour Instagram link validation (only instagram.com post/reel links) | ✅ test |
 | Bus and train booking, sold-out train, mode / departure-city filters | ✅ test + browser |
 | Offering type must match the route mode (admin API → 400, raw SQL → FK error) | ✅ test |
 | Successful checkout (booking + charge + `booked_count` in one transaction, server totals) | ✅ test + browser |
@@ -553,7 +581,7 @@ Checked in a clean Linux container with Node 22, Docker and PostgreSQL 16 (`post
 | Drizzle Studio starts against the same `DATABASE_URL` | ✅ starts and prints its URL (the browser UI was not opened, see below) |
 | Mobile layout (iPhone 13 viewport): no horizontal scrolling | ✅ Playwright |
 
-**Not verified here:** running on an actual Windows machine (the PowerShell commands follow standard Docker Desktop / npm usage, and none of the npm scripts use shell-specific syntax); the Drizzle Studio browser UI; and **destination photos**. Images are hot-linked from `images.unsplash.com`, which the test environment could not reach. If a photo fails to load, the site shows a branded navy and teal illustration instead, and admins can change any image URL.
+**Not verified here:** running on an actual Windows machine (the PowerShell commands follow standard Docker Desktop / npm usage, and none of the npm scripts use shell-specific syntax); the Drizzle Studio browser UI; the **Instagram embed** (the page builds the correct embed address, `https://www.instagram.com/p/DW6-ClwkllI/embed/captioned/`, but instagram.com could not be reached from the test environment, and Instagram only shows posts that are public); and **destination photos**. Images are hot-linked from `images.unsplash.com`, which the test environment could not reach. If a photo fails to load, the site shows a branded navy and teal illustration instead, and admins can change any image URL.
 
 ---
 
@@ -573,7 +601,7 @@ Checked in a clean Linux container with Node 22, Docker and PostgreSQL 16 (`post
 
 ## 10. Future enhancements (intentionally out of scope)
 
-- Live airline, IRCTC and bus operator inventory APIs
+- Live airline, IRCTC and bus operator inventory APIs (real fares, running days and seat availability)
 - A real payment gateway (Razorpay / Stripe) with webhooks and idempotency keys
 - Email or SMS confirmations, password reset
 - Maps for destinations and routes

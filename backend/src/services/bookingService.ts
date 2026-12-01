@@ -88,11 +88,14 @@ async function recordPayment(
   return p;
 }
 
-/** Lock a booking row for the rest of the transaction and verify the caller owns it. */
-async function lockOwnedBooking(tx: Tx, bookingId: number, userId: number) {
+/**
+ * Lock a booking row for the rest of the transaction and verify the caller owns it.
+ * userId = null means an admin is acting, so the ownership check is skipped.
+ */
+async function lockOwnedBooking(tx: Tx, bookingId: number, userId: number | null) {
   const [booking] = await tx.select().from(bookings).where(eq(bookings.id, bookingId)).for('update');
   if (!booking) throw new AppError(404, 'Booking not found', 'NOT_FOUND');
-  if (booking.userId !== userId) {
+  if (userId !== null && booking.userId !== userId) {
     throw new AppError(403, 'You do not have permission to access this booking', 'FORBIDDEN');
   }
   return booking;
@@ -200,7 +203,8 @@ export async function changeQuantity(userId: number, bookingId: number, newQuant
 // Cancel
 // ---------------------------------------------------------------------------
 
-export async function cancelBooking(userId: number, bookingId: number) {
+/** userId = the customer cancelling their own booking, or null when an admin cancels on their behalf. */
+export async function cancelBooking(userId: number | null, bookingId: number) {
   return db.transaction(async (tx) => {
     // FOR UPDATE: a second concurrent cancel waits here, then sees status = 'cancelled'
     const booking = await lockOwnedBooking(tx, bookingId, userId);
@@ -232,7 +236,7 @@ export async function cancelBooking(userId: number, bookingId: number) {
       })
       .from(payments)
       .where(and(eq(payments.bookingId, booking.id), eq(payments.status, 'success')));
-    const payment = net > 0 ? await recordPayment(tx, booking.id, 'refund', 'success', net, 'Cancellation refund') : undefined;
+    const payment = net > 0 ? await recordPayment(tx, booking.id, 'refund', 'success', net, userId === null ? 'Cancellation refund (cancelled by TravelVista admin)' : 'Cancellation refund') : undefined;
     return { booking: cancelled, payment, refundPaise: net > 0 ? net : 0 };
   });
 }

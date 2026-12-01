@@ -1,17 +1,48 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Alert } from '../components/ui';
+import { Birds, Camera, Cloud, Compass, HotAirBalloon, Mountains, PaperPlane } from '../components/Doodles';
 import { Icon } from '../components/Icon';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../lib/api';
 
+/** Split layout: a navy doodle panel (desktop) beside the form, plus light doodles in the background. */
 function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
-    <div className="container-page flex justify-center py-12">
-      <div className="card w-full max-w-md p-6 sm:p-8">
-        <h1 className="text-2xl font-bold text-navy-900">{title}</h1>
-        <p className="mt-1 text-sm text-slate-600">{subtitle}</p>
-        <div className="mt-6">{children}</div>
+    <div className="relative overflow-hidden">
+      <div className="pointer-events-none absolute inset-0 text-teal-600/15" aria-hidden>
+        <Cloud className="animate-float-slow absolute top-10 left-[3%] w-28" />
+        <Compass className="animate-float absolute bottom-16 left-[6%] hidden w-20 sm:block" />
+        <Camera className="absolute top-16 right-[4%] hidden w-20 rotate-12 sm:block" />
+        <Birds className="animate-float-slow absolute right-[10%] bottom-24 w-24" />
+      </div>
+      <div className="relative container-page flex justify-center py-10 sm:py-14">
+        <div className="card grid w-full max-w-4xl overflow-hidden shadow-xl shadow-navy-900/10 lg:grid-cols-2">
+          <aside className="relative hidden overflow-hidden bg-gradient-to-br from-navy-900 via-navy-800 to-teal-700 p-8 text-white lg:block">
+            <div className="pointer-events-none absolute inset-0 text-white/25" aria-hidden>
+              <PaperPlane className="animate-float absolute top-6 -left-6 w-60" />
+              <HotAirBalloon className="animate-float-slow absolute top-24 right-8 w-20 text-teal-200/50" />
+              <Mountains className="absolute -bottom-1 left-0 w-full text-teal-200/30" />
+            </div>
+            <div className="relative flex h-full flex-col justify-center">
+              <p className="text-xs font-semibold tracking-widest text-teal-300 uppercase">TravelVista</p>
+              <h2 className="mt-2 text-3xl leading-tight font-extrabold">Your next adventure starts here.</h2>
+              <ul className="mt-6 space-y-3 text-sm text-slate-200">
+                {['Flights, trains, buses and tour packages', 'Live seat availability', 'Change or cancel upcoming trips'].map((t) => (
+                  <li key={t} className="flex items-center gap-2">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-teal-400/20 text-teal-200"><Icon name="check" className="h-3.5 w-3.5" /></span>
+                    {t}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </aside>
+          <div className="p-6 sm:p-10">
+            <h1 className="text-2xl font-bold text-navy-900">{title}</h1>
+            <p className="mt-1 text-sm text-slate-600">{subtitle}</p>
+            <div className="mt-6">{children}</div>
+          </div>
+        </div>
       </div>
     </div>
   );

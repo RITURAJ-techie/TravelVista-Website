@@ -34,8 +34,10 @@ export interface TransportRoute {
   serviceName: string | null;
   serviceClass: string;
   departureCity: string;
+  departurePoint: string | null;
   arrivalCity: string;
   durationMinutes: number;
+  sourceNote: string | null;
   isActive: boolean;
 }
 export interface TourPackage {
@@ -46,6 +48,7 @@ export interface TourPackage {
   durationDays: number;
   inclusions: string;
   imageUrl: string;
+  instagramUrl: string | null;
   isActive: boolean;
 }
 

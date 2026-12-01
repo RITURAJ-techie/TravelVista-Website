@@ -4,13 +4,13 @@ import { useAuth } from '../context/AuthContext';
 import { Icon } from './Icon';
 
 const navItems = [
-  { to: '/destinations', label: 'Destinations' },
-  { to: '/flights', label: 'Flights' },
-  { to: '/trains', label: 'Trains' },
-  { to: '/buses', label: 'Buses' },
-  { to: '/tours', label: 'Tours' },
-  { to: '/contact', label: 'Contact' },
-];
+  { to: '/destinations', label: 'Destinations', icon: 'pin' },
+  { to: '/flights', label: 'Flights', icon: 'flight' },
+  { to: '/trains', label: 'Trains', icon: 'train' },
+  { to: '/buses', label: 'Buses', icon: 'bus' },
+  { to: '/tours', label: 'Tours', icon: 'tour' },
+  { to: '/contact', label: 'Contact', icon: 'send' },
+] as const;
 
 export function Logo({ light = false }: { light?: boolean }) {
   return (
@@ -23,9 +23,8 @@ export function Logo({ light = false }: { light?: boolean }) {
   );
 }
 
-function navClass({ isActive }: { isActive: boolean }) {
-  return `inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ${isActive ? 'bg-teal-50 text-teal-700 ring-1 ring-teal-200 ring-inset' : 'text-slate-600 hover:bg-slate-100 hover:text-navy-900'}`;
-}
+/** Styling lives in the `nav-link` utility (index.css); NavLink adds aria-current="page" on the active route. */
+const navClass = 'nav-link group';
 
 export function Navbar() {
   const { user, logout } = useAuth();
@@ -67,14 +66,17 @@ export function Navbar() {
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="container-page flex h-16 items-center justify-between gap-4">
         <Logo />
-        <nav className="hidden items-center gap-1 lg:flex" aria-label="Main">
+        <nav className="hidden items-center gap-1 xl:flex" aria-label="Main">
           {navItems.map((n) => (
-            <NavLink key={n.to} to={n.to} className={navClass}>{n.label}</NavLink>
+            <NavLink key={n.to} to={n.to} className={navClass}>
+              <Icon name={n.icon} className="h-4 w-4 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-110" />
+              {n.label}
+            </NavLink>
           ))}
         </nav>
-        <div className="hidden items-center gap-1 lg:flex">{accountLinks}</div>
+        <div className="hidden items-center gap-1 xl:flex">{accountLinks}</div>
         <button
-          className="rounded-lg p-2 text-navy-900 hover:bg-slate-100 lg:hidden"
+          className="rounded-lg p-2 text-navy-900 hover:bg-slate-100 xl:hidden"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
           aria-label="Toggle menu"
@@ -85,10 +87,13 @@ export function Navbar() {
         </button>
       </div>
       {open && (
-        <div className="border-t border-slate-200 bg-white lg:hidden">
+        <div className="border-t border-slate-200 bg-white xl:hidden">
           <nav className="container-page flex flex-col gap-1 py-3" aria-label="Mobile">
             {navItems.map((n) => (
-              <NavLink key={n.to} to={n.to} className={navClass}>{n.label}</NavLink>
+              <NavLink key={n.to} to={n.to} className={navClass}>
+              <Icon name={n.icon} className="h-4 w-4 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-110" />
+              {n.label}
+            </NavLink>
             ))}
             <div className="my-2 border-t border-slate-100" />
             {accountLinks}
