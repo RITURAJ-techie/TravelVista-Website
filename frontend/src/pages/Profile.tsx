@@ -36,7 +36,7 @@ export default function Profile() {
 
   return (
     <div className="container-page max-w-2xl py-8">
-      <PageHeader title="My profile" />
+      <PageHeader title="My profile" doodle="profile" />
       <div className="card p-6">
         <dl className="mb-6 grid gap-3 text-sm sm:grid-cols-3">
           <div><dt className="text-slate-500">Email</dt><dd className="font-medium">{user!.email}</dd></div>

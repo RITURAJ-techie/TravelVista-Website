@@ -9,7 +9,7 @@ export default function Destinations() {
   const { data, error, loading, reload } = useApi<{ destinations: Destination[] }>('/destinations');
   return (
     <div className="container-page py-8">
-      <PageHeader title="Destinations" subtitle="Where will you go next?" />
+      <PageHeader title="Destinations" subtitle="Where will you go next?" doodle="destinations" />
       {loading ? (
         <SkeletonGrid />
       ) : error ? (

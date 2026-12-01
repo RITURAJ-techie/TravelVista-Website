@@ -33,7 +33,7 @@ export default function Contact() {
 
   return (
     <div className="container-page max-w-3xl py-8">
-      <PageHeader title="Contact us" subtitle="Questions about a trip or a booking? Send us a message." />
+      <PageHeader title="Contact us" subtitle="Questions about a trip or a booking? Send us a message." doodle="contact" />
       <div className="grid gap-6 md:grid-cols-[1fr_240px]">
         <form onSubmit={submit} className="card space-y-4 p-6">
           {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}

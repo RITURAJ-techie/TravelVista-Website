@@ -62,7 +62,8 @@ export function Login() {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
-  if (user) return <Navigate to={user.role === 'admin' ? '/admin' : from ?? '/'} replace />;
+  // Same destination as after a successful login, so the two redirects can never disagree
+  if (user) return <Navigate to={user.role === 'admin' ? '/admin' : from ?? '/my-bookings'} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

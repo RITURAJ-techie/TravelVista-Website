@@ -209,7 +209,7 @@ export default function MyBookings() {
 
   return (
     <div className="container-page max-w-5xl py-8">
-      <PageHeader title="My bookings" subtitle="Manage your trips, change quantities, cancel and see your payment history." />
+      <PageHeader title="My bookings" subtitle="Manage your trips, change quantities, cancel and see your payment history." doodle="bookings" />
       {flash && <div className="mb-4"><Alert kind={flash.kind}>{flash.text}</Alert></div>}
       <div role="tablist" className="seg mb-4">
         {(['bookings', 'payments'] as const).map((t) => (

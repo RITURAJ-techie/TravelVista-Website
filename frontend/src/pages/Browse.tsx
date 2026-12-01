@@ -130,7 +130,7 @@ export default function Browse({ type }: { type: OfferingType }) {
 
   return (
     <div className="container-page py-8">
-      <PageHeader title={copy[type].title} subtitle={copy[type].subtitle} />
+      <PageHeader title={copy[type].title} subtitle={copy[type].subtitle} doodle={type} />
 
       {/* Compact search bar: applies instantly */}
       <div role="search" aria-label={`Filter ${typePlural[type].toLowerCase()}`} className="card grid grid-cols-2 gap-1 p-1.5 shadow-md shadow-navy-900/5 sm:grid-cols-3 lg:flex lg:items-center">

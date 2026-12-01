@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Offering } from '../lib/types';
 import { Icon } from './Icon';
+import { PageDoodles, type DoodleTheme } from './PageDoodles';
 
 export function Spinner({ label = 'Loading…' }: { label?: string }) {
   return (
@@ -127,14 +128,15 @@ export function Stars({ value, className = '' }: { value: number; className?: st
   );
 }
 
-export function PageHeader({ title, subtitle, children }: { title: string; subtitle?: string; children?: ReactNode }) {
+export function PageHeader({ title, subtitle, children, doodle }: { title: string; subtitle?: string; children?: ReactNode; doodle?: DoodleTheme }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div>
+    <div className={`relative mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between ${doodle ? 'md:min-h-28' : ''}`}>
+      {doodle && <PageDoodles theme={doodle} />}
+      <div className={`relative ${doodle ? 'md:max-w-[52%]' : ''}`}>
         <h1 className="text-2xl font-bold text-navy-900 sm:text-3xl">{title}</h1>
         {subtitle && <p className="mt-1 text-slate-600">{subtitle}</p>}
       </div>
-      {children}
+      {children && <div className="relative">{children}</div>}
     </div>
   );
 }

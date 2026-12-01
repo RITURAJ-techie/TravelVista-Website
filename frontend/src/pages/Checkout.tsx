@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ClassPicker } from '../components/ClassPicker';
 import { Icon } from '../components/Icon';
 import { OfferingImage } from '../components/OfferingImage';
-import { Alert, BackLink, ErrorState, Spinner } from '../components/ui';
+import { Alert, BackLink, ErrorState, PageHeader, Spinner } from '../components/ui';
 import { useApi } from '../hooks/useApi';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { formatDateTime, formatINR, typeLabel } from '../lib/format';
@@ -103,8 +103,8 @@ export default function Checkout() {
   return (
     <div className="container-page max-w-4xl py-8">
       <BackLink to={`/offerings/${o.id}`}>Back to details</BackLink>
-      <h1 className="text-2xl font-bold text-navy-900">Checkout</h1>
-      <div className="mt-6 grid gap-6 md:grid-cols-[1fr_340px]">
+      <PageHeader title="Checkout" subtitle="Pick your class, confirm the price and pay (simulated)." doodle="checkout" />
+      <div className="grid gap-6 md:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           <div className="card flex gap-4 p-4">
             <OfferingImage offering={o} label={false} sticker={false} className="h-20 w-28 shrink-0 rounded-lg" />

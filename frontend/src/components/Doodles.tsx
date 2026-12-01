@@ -128,3 +128,83 @@ export const RouteLine = ({ className }: P) => (
     ))}
   </Svg>
 );
+
+/** Side-view airliner doodle */
+export const Airliner = ({ className }: P) => (
+  <Svg className={className} viewBox="0 0 160 70">
+    <path d="M10 38c0-4 4-6 10-6h96c14 0 26 4 30 8-4 4-16 8-30 8H20c-6 0-10-3-10-10z" />
+    <path d="M70 32 50 6h12l30 26M70 48 50 66h12l30-18" />
+    <path d="M20 32 12 14h8l12 18" />
+    <path d="M118 36h10M100 36h6M88 36h6M76 36h6" />
+  </Svg>
+);
+
+/** Long coach bus doodle (clearly a bus, not a van) */
+export const CoachBus = ({ className }: P) => (
+  <Svg className={className} viewBox="0 0 200 90">
+    <path d="M8 70V22c0-6 4-10 10-10h150c10 0 16 8 18 18l4 22v18z" />
+    <path d="M16 22h22v18H16zM46 22h22v18H46zM76 22h22v18H76zM106 22h22v18h-22zM136 22h22v18h-22z" />
+    <path d="M166 22h6c6 0 10 6 11 12l1 6h-18z" />
+    <circle cx="44" cy="72" r="10" />
+    <circle cx="160" cy="72" r="10" />
+    <path d="M2 86h196" strokeDasharray="14 8" />
+  </Svg>
+);
+
+/** Railway signal post */
+export const RailSignal = ({ className }: P) => (
+  <Svg className={className} viewBox="0 0 50 120">
+    <rect x="13" y="6" width="24" height="52" rx="10" />
+    <circle cx="25" cy="20" r="6" />
+    <circle cx="25" cy="42" r="6" />
+    <path d="M25 58v56M12 114h26" />
+  </Svg>
+);
+
+/** Road signpost with arrows */
+export const Signpost = ({ className }: P) => (
+  <Svg className={className} viewBox="0 0 110 120">
+    <path d="M55 10v106M40 116h30" />
+    <path d="M55 22h40l10 10-10 10H55zM55 52H18L8 62l10 10h37" />
+  </Svg>
+);
+
+/** Ticket stub doodle */
+export const TicketStub = ({ className }: P) => (
+  <Svg className={className} viewBox="0 0 140 70">
+    <path d="M8 10h124v16a9 9 0 0 0 0 18v16H8V44a9 9 0 0 0 0-18z" />
+    <path d="M96 12v46" strokeDasharray="4 5" />
+    <path d="M22 26h56M22 40h40" />
+    <path d="M108 30l6 6 10-12" />
+  </Svg>
+);
+
+/** Passport doodle */
+export const Passport = ({ className }: P) => (
+  <Svg className={className} viewBox="0 0 90 120">
+    <rect x="8" y="6" width="74" height="108" rx="8" />
+    <circle cx="45" cy="48" r="18" />
+    <path d="M27 48h36M45 30c-8 10-8 26 0 36M45 30c8 10 8 26 0 36" />
+    <path d="M26 86h38M32 98h26" />
+  </Svg>
+);
+
+/** Envelope doodle */
+export const Envelope = ({ className }: P) => (
+  <Svg className={className} viewBox="0 0 120 84">
+    <rect x="6" y="8" width="108" height="70" rx="8" />
+    <path d="m8 12 52 38 52-38" />
+    <path d="M100 2l8-6M110 14l10-2" />
+  </Svg>
+);
+
+/** Folded map with a route and pins */
+export const FoldedMap = ({ className }: P) => (
+  <Svg className={className} viewBox="0 0 160 110">
+    <path d="M6 18 52 6l56 12 46-12v86l-46 12-56-12-46 12z" />
+    <path d="M52 6v86M108 18v86" />
+    <path d="M22 80c20-30 40 6 60-24s40-10 52-34" strokeDasharray="4 6" />
+    <path d="M134 22c-5-6-8-10-8-14a8 8 0 0 1 16 0c0 4-3 8-8 14z" />
+    <circle cx="22" cy="80" r="4" />
+  </Svg>
+);
