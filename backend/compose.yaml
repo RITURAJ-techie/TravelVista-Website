@@ -1,0 +1,24 @@
+# PostgreSQL 16 for local development. React and Express run on the host.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: travelvista-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: travelvista
+      POSTGRES_USER: travelvista
+      # Development-only password. Never reuse it anywhere real.
+      POSTGRES_PASSWORD: travelvista_dev_pw
+    ports:
+      # Host 127.0.0.1:5433 -> container 5432 (avoids clashing with a local PostgreSQL on 5432)
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - travelvista_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U travelvista -d travelvista"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  travelvista_pgdata:

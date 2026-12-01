@@ -1,0 +1,584 @@
+# TravelVista ✈️🏨🧭
+
+A full-stack travel booking website (college project). Customers discover Indian destinations and book **flights**, **hotel stays** and **tour packages** using **simulated payments**. Admins manage destinations, listings, dated availability and bookings.
+
+| Layer | Technology |
+|---|---|
+| Frontend | React 19, Vite, TypeScript, Tailwind CSS v4, React Router 7 |
+| Backend | Node.js, Express 5, TypeScript, Zod (validation), JWT + bcrypt (auth) |
+| Database | PostgreSQL 16 in Docker Compose, Drizzle ORM (`pg` driver), Drizzle Kit migrations |
+| Tests | Vitest + Supertest integration tests against a real PostgreSQL database |
+
+React and Express run directly on your machine. Only PostgreSQL runs in Docker. React gets **all** data through the Express REST API, and Express reads and writes PostgreSQL through Drizzle.
+
+```
+TravelBookingPlace/
+├── README.md
+├── backend/
+│   ├── compose.yaml          # PostgreSQL 16 service "db" (127.0.0.1:5433 -> 5432) + named volume
+│   ├── .env.example          # copy to .env
+│   ├── drizzle.config.ts     # Drizzle Kit reads DATABASE_URL from backend/.env
+│   ├── drizzle/              # generated SQL migrations (committed)
+│   ├── src/
+│   │   ├── db/schema.ts      # all tables, enums, foreign keys, CHECK constraints
+│   │   ├── db/seed.ts        # idempotent demo data
+│   │   ├── services/bookingService.ts   # checkout / change / cancel transactions
+│   │   ├── routes/           # auth, catalog, bookings, community, admin
+│   │   └── app.ts, server.ts
+│   └── tests/booking.test.ts # integration tests (uses a separate travelvista_test DB)
+└── frontend/
+    ├── vite.config.ts        # proxies /api -> http://localhost:4000 in development
+    └── src/ (pages/, pages/admin/, components/, lib/api.ts …)
+```
+
+---
+
+## 1. Setup on Windows (PowerShell)
+
+### Prerequisites
+
+- **Node.js 20 LTS or newer** (22 recommended) — check with `node -v`
+- **Docker Desktop** (running) — check with `docker compose version`
+- Git
+
+### First-time setup
+
+Open PowerShell in the folder where you cloned the project.
+
+```powershell
+cd backend
+```
+
+```powershell
+Copy-Item .env.example .env
+```
+
+```powershell
+docker compose up -d --wait
+```
+
+```powershell
+npm install
+```
+
+```powershell
+npm run db:migrate
+```
+
+```powershell
+npm run db:seed
+```
+
+```powershell
+npm run dev
+```
+
+The API is now at <http://localhost:4000> (check <http://localhost:4000/api/health>). Leave this window open.
+
+Open a **second** PowerShell window in the project folder:
+
+```powershell
+cd frontend
+```
+
+```powershell
+npm install
+```
+
+```powershell
+npm run dev
+```
+
+Open <http://localhost:5173> in your browser.
+
+### Everyday start
+
+```powershell
+cd backend; docker compose up -d --wait; npm run dev
+```
+
+```powershell
+cd frontend; npm run dev
+```
+
+Stop PostgreSQL with `docker compose stop` (from `backend/`). Your data is kept in the named volume `travelvista_pgdata`. To wipe everything and start again from an empty database:
+
+```powershell
+docker compose down -v
+```
+
+then run `docker compose up -d --wait`, `npm run db:migrate` and `npm run db:seed` again.
+
+> **Port already in use?** The database is published on `127.0.0.1:5433` so it does not clash with a PostgreSQL you may already have on 5432. If 4000 or 5173 is busy, change `PORT` in `backend/.env` (and the proxy target in `frontend/vite.config.ts`).
+
+### Environment variables
+
+`backend/.env` (copied from `backend/.env.example`; **never commit `.env`** — it is in `.gitignore`):
+
+| Variable | Development value | Purpose |
+|---|---|---|
+| `DATABASE_URL` | `postgres://travelvista:travelvista_dev_pw@127.0.0.1:5433/travelvista` | Used by **both** Express and Drizzle Kit (migrate, studio) |
+| `PORT` | `4000` | Express port |
+| `JWT_SECRET` | any long random string | Signs login tokens |
+| `CORS_ORIGIN` | `http://localhost:5173` | Allowed browser origin(s), comma separated |
+
+`frontend/.env` (optional, from `frontend/.env.example`):
+
+| Variable | Purpose |
+|---|---|
+| `VITE_API_URL` | Leave empty in development (Vite proxies `/api`). Set to the public API URL for a production build. |
+
+The password `travelvista_dev_pw` is a **development-only** value shared by `compose.yaml` and `.env.example`.
+
+### Demo accounts (created by `npm run db:seed`)
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | `admin@travelvista.local` | `Admin@123` |
+| Customer | `priya@travelvista.local` | `Customer@123` |
+| Customer | `rahul@travelvista.local` | `Customer@123` |
+
+These are local demo accounts only. Public registration **always** creates a `customer` account; admins can only come from the seed (or directly in the database).
+
+### Demo data highlights
+
+- 6 destinations: **Goa, Jaipur, Manali, Kerala** (featured), Agra, Varanasi
+- 8 flight routes, 6 hotels, 6 tour packages, and 61 dated offerings, all in the future relative to the day you seed
+- **Sold out:** IndiGo 6E-2141 Mumbai → Goa (first departure), both seats held by Rahul (`TV-DEMOSOLD`)
+- **Last spot:** the first *Royal Jaipur Explorer* departure has exactly 1 spot (good for the race-condition demo)
+- **Completed tour:** Priya travelled on a past *Goa Beaches & Old Goa Heritage* departure (`TV-DEMOPAST`), so she can leave a review
+
+The seed is **safe to rerun**: it uses `ON CONFLICT DO NOTHING` on natural keys (email, slug, flight number, hotel and tour names), only creates dated offerings for catalog items that have none yet, and never deletes anything, so your bookings are kept.
+
+### Scripts
+
+| Where | Command | What it does |
+|---|---|---|
+| backend | `npm run dev` | Start Express with auto-reload |
+| backend | `npm run db:generate` | Generate a new SQL migration after editing `schema.ts` |
+| backend | `npm run db:migrate` | Apply migrations to `DATABASE_URL` |
+| backend | `npm run db:seed` | Insert demo data (idempotent) |
+| backend | `npm run db:studio` | Open Drizzle Studio on the same database |
+| backend | `npm run typecheck` | TypeScript check (source and tests) |
+| backend | `npm test` | Integration tests (creates and uses `travelvista_test`) |
+| backend | `npm run build` / `npm start` | Compile to `dist/` and run in production mode |
+| frontend | `npm run dev` | Vite dev server on port 5173 |
+| frontend | `npm run build` | Typecheck and build static files to `frontend/dist` |
+
+---
+
+## 2. Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        R["React SPA<br/>(Vite, Tailwind, React Router)"]
+    end
+    subgraph Host["Your computer"]
+        V["Vite dev server :5173<br/>proxy /api"]
+        E["Express API :4000<br/>Zod validation · JWT auth · role checks"]
+        S["bookingService<br/>(transactions)"]
+        D["Drizzle ORM + pg Pool"]
+        K["Drizzle Kit<br/>migrate · studio"]
+    end
+    subgraph Docker
+        P[("PostgreSQL 16<br/>127.0.0.1:5433<br/>volume travelvista_pgdata")]
+    end
+    R -- "fetch /api/... (JSON, Bearer token)" --> V --> E
+    E --> S --> D
+    E --> D
+    D -- SQL --> P
+    K -- "same DATABASE_URL" --> P
+```
+
+**Request flow, for example "Pay ₹31,497.90":**
+React `POST /api/bookings` → `requireAuth` checks the JWT and reloads the user → `requireCustomer` → Zod validates `{ offeringId, quantity, simulatePayment }` → `bookingService.checkout()` opens a PostgreSQL transaction → JSON response → React shows the booking reference.
+
+---
+
+## 3. Database schema
+
+All money is stored as **integer paise** (₹1 = 100 paise) to avoid floating-point errors. The server calculates every total: subtotal = unit price × quantity, GST = 5% (rounded to the nearest paisa), total = subtotal + GST.
+
+```mermaid
+erDiagram
+    users ||--o{ bookings : places
+    users ||--o{ reviews : writes
+    users |o--o{ enquiries : sends
+    destinations ||--o{ flights : "arrival of"
+    destinations ||--o{ hotels : has
+    destinations ||--o{ tour_packages : has
+    flights |o--o{ offerings : "departure of"
+    hotels |o--o{ offerings : "dated stay of"
+    tour_packages |o--o{ offerings : "departure of"
+    tour_packages ||--o{ reviews : receives
+    offerings ||--o{ bookings : "booked as"
+    bookings ||--o{ payments : has
+    bookings ||--o| reviews : "proves trip for"
+
+    users {
+        serial id PK
+        varchar name
+        varchar email "unique (case-insensitive)"
+        varchar phone
+        text password_hash "bcrypt"
+        user_role role "customer | admin"
+    }
+    destinations {
+        serial id PK
+        varchar slug UK
+        varchar name
+        varchar state
+        text image_url
+        boolean featured
+        boolean is_active
+    }
+    flights {
+        serial id PK
+        int destination_id FK
+        varchar flight_number UK
+        varchar airline
+        varchar departure_city
+        varchar arrival_city
+        int duration_minutes
+        boolean is_active
+    }
+    hotels {
+        serial id PK
+        int destination_id FK
+        varchar name
+        int star_rating "1-5"
+        text amenities
+        boolean is_active
+    }
+    tour_packages {
+        serial id PK
+        int destination_id FK
+        varchar title
+        int duration_days
+        boolean is_active
+    }
+    offerings {
+        serial id PK
+        offering_type type "flight | hotel | tour"
+        int flight_id FK "set only for flights"
+        int hotel_id FK "set only for hotels"
+        int tour_package_id FK "set only for tours"
+        timestamptz start_at
+        timestamptz end_at
+        int price_paise "> 0"
+        int capacity ">= 0"
+        int booked_count "0..capacity"
+        boolean is_active
+    }
+    bookings {
+        serial id PK
+        varchar reference UK "TV-XXXXXXXX"
+        int user_id FK
+        int offering_id FK
+        int quantity "> 0"
+        int unit_price_paise "price at booking time"
+        int subtotal_paise
+        int tax_paise
+        int total_paise "= subtotal + tax"
+        booking_status status "confirmed | cancelled | payment_failed"
+        timestamptz cancelled_at
+    }
+    payments {
+        serial id PK
+        int booking_id FK
+        payment_type type "charge | refund"
+        payment_status status "success | failed"
+        int amount_paise "> 0"
+        varchar transaction_ref UK
+        varchar description
+    }
+    reviews {
+        serial id PK
+        int user_id FK
+        int tour_package_id FK
+        int booking_id FK
+        int rating "1-5"
+        text comment
+    }
+    enquiries {
+        serial id PK
+        int user_id FK "nullable"
+        varchar name
+        varchar email
+        varchar subject
+        text message
+        enquiry_status status "new | read"
+    }
+```
+
+**Catalog vs offering.** `flights`, `hotels` and `tour_packages` describe *what* is sold (a route, a property, an itinerary). An **offering** is the specific dated item a customer books:
+
+| Offering type | `start_at` / `end_at` | `price_paise` is per… | `capacity` counts… |
+|---|---|---|---|
+| flight | departure / arrival time | seat | seats |
+| hotel | fixed check-in / check-out | room **for the whole stay** | rooms |
+| tour | departure day / last day | person | spots |
+
+**Key constraints, enforced by PostgreSQL itself:**
+
+- `offerings_exactly_one_parent`: exactly one of `flight_id`, `hotel_id`, `tour_package_id` is set, and it matches `type`
+- `offerings_booked_within_capacity`: `0 <= booked_count <= capacity`, so the database refuses overbooking even if code had a bug
+- `offerings_dates_valid` (`end_at > start_at`), positive price, non-negative capacity
+- `bookings.reference` UNIQUE; `total = subtotal + tax`; `cancelled_at` is set exactly when the status is `cancelled`
+- `reviews_one_per_user_tour`: UNIQUE `(user_id, tour_package_id)`
+- Unique `lower(email)`, unique destination slug and flight number, one offering per flight + departure time
+- Foreign keys use `ON DELETE RESTRICT`: nothing with history can be deleted. Admins **deactivate** (`is_active = false`) instead.
+
+**Displayed booking status** comes from the stored status plus dates: `Upcoming`, `In progress`, `Completed`, `Cancelled`, `Payment failed`.
+
+---
+
+## 4. Booking rules and how they are enforced
+
+All of this lives in `backend/src/services/bookingService.ts`. Each operation is **one PostgreSQL transaction**: either every write happens or none does.
+
+### Checkout (`POST /api/bookings`)
+
+```mermaid
+sequenceDiagram
+    participant C as Customer (React)
+    participant API as Express
+    participant DB as PostgreSQL
+    C->>API: POST /api/bookings {offeringId, quantity, simulatePayment}
+    API->>DB: BEGIN
+    alt simulatePayment = failure
+        API->>DB: check availability (no change to booked_count)
+        API->>DB: INSERT booking (status payment_failed) + payment (charge, failed)
+        API->>DB: COMMIT
+        API-->>C: 402 Payment failed (nothing reserved)
+    else simulatePayment = success
+        API->>DB: UPDATE offerings SET booked_count = booked_count + q<br/>WHERE id = $1 AND is_active AND start_at > now()<br/>AND booked_count + q <= capacity RETURNING *
+        alt 0 rows updated
+            API->>DB: ROLLBACK
+            API-->>C: 409 "Sorry, this tour is sold out" / "Only 1 spot left"
+        else row returned
+            API->>DB: INSERT booking (confirmed, unit price from the locked row)
+            API->>DB: INSERT payment (charge, success, total)
+            API->>DB: COMMIT
+            API-->>C: 201 {booking.reference}
+        end
+    end
+```
+
+**Why two customers cannot both get the last spot:** the conditional `UPDATE` locks the offering row. The second transaction waits until the first one commits. PostgreSQL then re-checks the `WHERE` clause against the new `booked_count`, finds `booked_count + 1 <= capacity` is false, updates 0 rows, and that customer gets "sold out". The CHECK constraint is a second safety net.
+
+### Change quantity (`PATCH /api/bookings/:id`)
+
+1. `SELECT … FOR UPDATE` locks the booking, then the server verifies the **caller owns it** (otherwise **403**).
+2. The booking must be `confirmed` and the offering must **not have started** (otherwise **409**).
+3. **Increase:** reserve the extra units with the same atomic `UPDATE`, then charge the difference (new total − old total) at the **original unit price**. A simulated failure records a failed charge and changes nothing else.
+4. **Decrease:** release units (`booked_count - n`, never below 0) and refund the difference.
+
+### Cancel (`POST /api/bookings/:id/cancel`)
+
+1. Lock the booking `FOR UPDATE` and check ownership, status and start date.
+2. `UPDATE bookings SET status='cancelled' WHERE id=$1 AND status='confirmed'`. Only one caller can win this.
+3. Release `quantity` back to `booked_count` and refund **net paid** (successful charges − earlier refunds).
+4. A repeated cancel (even fired at the same moment) waits for the lock, sees `cancelled`, and gets **409 "already cancelled"**, so availability and the refund happen exactly once.
+
+### Admin rules
+
+- Capacity updates use `UPDATE … WHERE booked_count <= $newCapacity`, so a capacity below what is already booked is rejected with **409**.
+- Price changes only affect **new** bookings, because each booking stores `unit_price_paise`.
+- Dates cannot be changed once someone has booked. Deactivating hides an offering from customers but keeps every booking and payment.
+
+### Security
+
+- Passwords are hashed with bcrypt; login uses the same error message for an unknown email and a wrong password.
+- A JWT is sent as `Authorization: Bearer …`; the user and role are re-read from the database on every request.
+- Every request body and query is validated with Zod (`.strict()` rejects unexpected fields such as `role`).
+- `requireCustomer` / `requireAdmin` middleware enforces permissions in the API. The React route guards only improve the user experience.
+- Ownership is checked on every booking read, change, cancellation and review.
+
+---
+
+## 5. REST API summary
+
+Base URL: `http://localhost:4000/api`. Errors are returned as `{ "error": { "code", "message", "details?" } }`.
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| GET | `/health` | public | API + database status |
+| POST | `/auth/register` | public | Create a **customer** account → `{ token, user }` |
+| POST | `/auth/login` | public | → `{ token, user }` |
+| POST | `/auth/logout` | public | Client discards the token (stateless JWT) |
+| GET / PATCH | `/auth/me` | logged in | View / update profile (name, phone, password) |
+| GET | `/destinations?featured=true` | public | Destinations with upcoming offering counts |
+| GET | `/destinations/:slug` | public | Destination + upcoming offerings |
+| GET | `/offerings?type=&destination=&from=&to=&minPrice=&maxPrice=&departureCity=&q=` | public | Browse upcoming offerings (prices in ₹ for filters, dates `YYYY-MM-DD`) |
+| GET | `/offerings/:id` | public | Offering detail (+ reviews and average rating for tours) |
+| GET | `/departure-cities` | public | Flight departure cities for the filter |
+| GET | `/bookings/quote?offeringId=&quantity=` | customer | Server-calculated price breakdown |
+| POST | `/bookings` | customer | Checkout `{ offeringId, quantity, simulatePayment: "success" \| "failure" }` → 201 / 402 / 409 |
+| GET | `/bookings` | customer | My bookings with offering details and payments |
+| GET | `/bookings/payments` | customer | My payment history |
+| GET | `/bookings/:id` | owner | One booking (403 for other customers) |
+| PATCH | `/bookings/:id` | owner | Change quantity `{ quantity, simulatePayment }` |
+| POST | `/bookings/:id/cancel` | owner | Cancel and refund (409 if already cancelled or started) |
+| POST | `/reviews` | customer | `{ bookingId, rating 1-5, comment }` for a completed tour, one per tour package |
+| GET | `/reviews/mine` | logged in | My reviews |
+| POST | `/enquiries` | public | Contact form → saved to `enquiries` |
+| GET | `/admin/stats` | admin | Booking / cancellation counts, charges − refunds |
+| GET / POST / PATCH | `/admin/destinations[/:id]` | admin | Manage destinations |
+| GET / POST / PATCH | `/admin/flights[/:id]`, `/admin/hotels[/:id]`, `/admin/tours[/:id]` | admin | Manage catalog items |
+| GET / POST / PATCH | `/admin/offerings[/:id]` | admin | Dated offerings: price, capacity, dates, activate / deactivate |
+| GET | `/admin/bookings?status=&type=&q=&from=&to=` | admin | Filter all bookings |
+| GET | `/admin/users` | admin | Registered users |
+| GET / PATCH | `/admin/enquiries[/:id]` | admin | Read enquiries, mark as read / new |
+
+---
+
+## 6. Inspecting the database (for the viva)
+
+### Drizzle Studio
+
+From `backend/`:
+
+```powershell
+npm run db:studio
+```
+
+The terminal prints `Drizzle Studio is up and running on https://local.drizzle.studio`. **Ctrl+click that URL** (or paste it into Chrome or Edge). The page is served by drizzle.team, but it connects to the small local server Drizzle Kit just started on your computer (port 4983), which uses the **same `DATABASE_URL` as Express**. In the left sidebar, open **offerings** (look at `capacity` and `booked_count`), **bookings** (status, quantity, totals) and **payments** (charges and refunds). Press Ctrl+C in the terminal to stop it.
+
+> If the Studio page stays blank, use Chrome or Edge. Some browsers, such as Brave or Safari, block a website from talking to `127.0.0.1`. The psql commands below always work.
+
+### psql inside the container
+
+From `backend/`:
+
+```powershell
+docker compose exec db psql -U travelvista -d travelvista
+```
+
+Then, at the `travelvista=#` prompt:
+
+```sql
+-- List tables
+\dt
+
+-- Columns, indexes, CHECK constraints and foreign keys of bookings
+\d bookings
+\d offerings
+
+-- Remaining availability of every upcoming offering
+SELECT o.id, o.type,
+       COALESCE(f.airline || ' ' || f.flight_number, h.name, t.title) AS item,
+       o.start_at AT TIME ZONE 'Asia/Kolkata' AS starts_ist,
+       o.price_paise / 100.0 AS price_inr,
+       o.capacity, o.booked_count,
+       o.capacity - o.booked_count AS remaining
+FROM offerings o
+LEFT JOIN flights f       ON f.id = o.flight_id
+LEFT JOIN hotels h        ON h.id = o.hotel_id
+LEFT JOIN tour_packages t ON t.id = o.tour_package_id
+WHERE o.start_at > now()
+ORDER BY remaining, o.start_at
+LIMIT 15;
+
+-- A booking with its offering and payments, by booking reference
+SELECT b.reference, b.status, b.quantity,
+       b.unit_price_paise, b.total_paise,
+       o.id AS offering_id, o.type, o.capacity, o.booked_count,
+       p.transaction_ref, p.type AS payment_type, p.status AS payment_status,
+       p.amount_paise, p.description, p.created_at
+FROM bookings b
+JOIN offerings o ON o.id = b.offering_id
+LEFT JOIN payments p ON p.booking_id = b.id
+WHERE b.reference = 'TV-DEMOSOLD'
+ORDER BY p.id;
+
+-- Consistency check: booked_count must equal confirmed quantities (expect 0 rows)
+SELECT o.id, o.booked_count,
+       COALESCE(SUM(b.quantity) FILTER (WHERE b.status = 'confirmed'), 0) AS confirmed_qty
+FROM offerings o LEFT JOIN bookings b ON b.offering_id = o.id
+GROUP BY o.id
+HAVING o.booked_count <> COALESCE(SUM(b.quantity) FILTER (WHERE b.status = 'confirmed'), 0);
+
+-- Net simulated revenue (the number on the admin dashboard)
+SELECT SUM(amount_paise) FILTER (WHERE type = 'charge') / 100.0 AS charges_inr,
+       SUM(amount_paise) FILTER (WHERE type = 'refund') / 100.0 AS refunds_inr,
+       (SUM(amount_paise) FILTER (WHERE type = 'charge')
+        - COALESCE(SUM(amount_paise) FILTER (WHERE type = 'refund'), 0)) / 100.0 AS net_inr
+FROM payments WHERE status = 'success';
+
+-- Show that the database itself refuses overbooking (this UPDATE fails)
+UPDATE offerings SET booked_count = capacity + 1 WHERE id = 1;
+
+\q
+```
+
+---
+
+## 7. Viva demo walkthrough (about 10 minutes)
+
+1. **Show the schema.** Open `backend/src/db/schema.ts` and the ER diagram above. In psql, run `\dt` and `\d bookings` and point out the foreign keys and CHECK constraints.
+2. **Browse without logging in.** Open <http://localhost:5173>. Show the featured destinations and the Flights / Hotels / Tours tabs, then **Flights** filtered by departure city *Mumbai*. Open *IndiGo 6E-2141*: the first departure shows **Sold out**.
+3. **Book.** Open **Tours → Kerala Backwaters & Munnar** → **Log in to book** → `priya@travelvista.local` / `Customer@123`. Choose 2 travellers and show the server-calculated price breakdown with 5% GST.
+4. **Failed payment.** Select **Payment fails** → Pay. The "Payment failed" screen appears and availability is unchanged.
+5. **Successful payment.** Click **Try again** → Pay. Note the booking reference, e.g. `TV-7K3QH9PX`.
+6. **Find it in the database.** In psql, run the "booking by reference" query with your reference. You should see one `confirmed` booking, one successful `charge` payment, and `booked_count` increased by 2. You can also see this in Drizzle Studio (offerings, bookings, payments).
+7. **Change the quantity.** In **My bookings**, choose **Change quantity → 3**. Re-run the query: there is a second `charge` for the difference and `booked_count` went up by 1.
+8. **Cancel.** Click **Cancel booking**. Re-run the query: the status is `cancelled`, `cancelled_at` is set, there is **one** `refund` row for the full net amount, and `booked_count` is back to its original value. Clicking cancel again (or calling the API again) returns "already cancelled" and nothing changes.
+9. **Review.** On the completed `TV-DEMOPAST` booking, click **Rate & review**. A second review of the same tour is rejected.
+10. **Admin.** Log out and log in as `admin@travelvista.local` / `Admin@123`. Show the dashboard totals (net revenue = charges − refunds, matching the SQL query), filter bookings by your reference, try lowering 6E-2141's capacity to 1 in **Offerings** (rejected: 2 already booked), deactivate an offering, and read the enquiry from the Contact page.
+11. **Run the automated proof:** `npm test` in `backend/`. It runs 15 tests, including 8 customers racing for 1 spot (exactly 1 wins) and 3 simultaneous cancels (exactly 1 refund).
+
+---
+
+## 8. Verification performed
+
+Checked in a clean Linux container with Node 22, Docker and PostgreSQL 16 (`postgres:16-alpine`):
+
+| Check | Result |
+|---|---|
+| Fresh database: `docker compose down -v` → `up` → `db:migrate` → `db:seed` | ✅ 10 tables, 6 destinations, 61 offerings, 2 demo bookings |
+| Seed re-run | ✅ same counts, no duplicates, bookings kept |
+| `npm run typecheck` (backend), `npm run build` (frontend) | ✅ |
+| `npm test` (15 integration tests on real PostgreSQL) | ✅ all pass |
+| Successful checkout (booking + charge + `booked_count` in one transaction, server totals) | ✅ test + browser |
+| Failed checkout (402, no availability consumed, `payment_failed` booking + failed charge) | ✅ test + browser |
+| 8 simultaneous attempts for the last spot | ✅ exactly 1 × 201, 7 × 409, `booked_count = 1` |
+| Quantity increase / decrease (charge / refund of the difference, availability updated) | ✅ test + browser |
+| Cancellation restores availability once (3 concurrent + 1 repeated cancel → 1 refund) | ✅ test + browser |
+| Changes after the offering starts are rejected | ✅ test |
+| Customer B denied A's booking (GET / PATCH / cancel → 403; not in B's list) | ✅ test |
+| Admin capacity below booked quantity rejected | ✅ test + browser |
+| Registration with `"role":"admin"` rejected; customers get 403 on admin API | ✅ test |
+| One review per customer per completed tour; enquiries saved | ✅ test + browser |
+| DB CHECK constraint blocks `booked_count > capacity` even via raw SQL | ✅ psql |
+| Drizzle Studio starts against the same `DATABASE_URL` | ✅ starts and prints its URL (the browser UI was not opened, see below) |
+| Mobile layout (iPhone 13 viewport): no horizontal scrolling | ✅ Playwright |
+
+**Not verified here:** running on an actual Windows machine (the PowerShell commands follow standard Docker Desktop / npm usage, and none of the npm scripts use shell-specific syntax); the Drizzle Studio browser UI; and **destination photos**. Images are hot-linked from `images.unsplash.com`, which the test environment could not reach. If a photo fails to load, the site shows a branded navy and teal illustration instead, and admins can change any image URL.
+
+---
+
+## 9. Deployment (beyond the local demo)
+
+1. **Database:** create a managed PostgreSQL 16 database (Neon, Supabase, Render, Railway, AWS RDS…). Copy its connection string (usually with `?sslmode=require`).
+2. **API:** deploy `backend/` to a Node host (Render, Railway, Fly.io, a VPS…).
+   - Build command: `npm ci && npm run build`
+   - Start command: `npm run db:migrate && npm start` (keep devDependencies installed, because Drizzle Kit runs the migrations)
+   - Environment variables: `DATABASE_URL`, a strong random `JWT_SECRET`, `CORS_ORIGIN=https://your-frontend-domain`, and `PORT` if the host requires it
+   - Do **not** run `db:seed` in production, because the demo accounts have public passwords. Create a real admin directly in the database.
+3. **Frontend:** deploy `frontend/` as a static site (Netlify, Vercel, Cloudflare Pages, Render static…).
+   - Build command: `npm ci && npm run build`, publish directory: `dist`
+   - Set `VITE_API_URL=https://your-api-domain` at build time
+   - Add an SPA fallback rewrite (`/* → /index.html`) so that React Router routes work on refresh.
+4. Serve both over HTTPS.
+
+## 10. Future enhancements (intentionally out of scope)
+
+- Live airline / hotel inventory APIs (Amadeus, Skyscanner…)
+- A real payment gateway (Razorpay / Stripe) with webhooks and idempotency keys
+- Email or SMS confirmations, password reset
+- Maps for destinations and hotels
+- Social login (Google)
+- Login rate limiting, refresh tokens, an audit log, and cancellation fees based on how close the trip is
+- Seat selection, room types, and per-night hotel pricing with flexible dates

@@ -1,0 +1,287 @@
+/** Admin-only management API. Every route requires an admin JWT. */
+import { Router } from 'express';
+import { and, asc, count, desc, eq, gte, ilike, lte, or, sql, type SQL } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from '../db/index.js';
+import { bookings, destinations, enquiries, flights, hotels, offerings, payments, tourPackages, users } from '../db/schema.js';
+import { AppError } from '../lib/errors.js';
+import { dateOnly, idParam, istEndOfDay, istStartOfDay, patchSchema } from '../lib/validation.js';
+import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import { bookingsWithDetails } from '../services/bookingService.js';
+import { findOfferingById, findOfferings, offeringDestinationId } from '../services/offeringQuery.js';
+
+export const adminRouter = Router();
+adminRouter.use(requireAuth, requireAdmin);
+
+// ---------------------------------------------------------------- dashboard
+adminRouter.get('/stats', async (_req, res) => {
+  const statusCounts = await db.select({ status: bookings.status, n: count() }).from(bookings).groupBy(bookings.status);
+  const byStatus = (s: string) => statusCounts.find((c) => c.status === s)?.n ?? 0;
+  const [money] = await db
+    .select({
+      charges: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.type} = 'charge'), 0)::int`,
+      refunds: sql<number>`coalesce(sum(${payments.amountPaise}) filter (where ${payments.type} = 'refund'), 0)::int`,
+    })
+    .from(payments)
+    .where(eq(payments.status, 'success'));
+  const [{ customers }] = await db.select({ customers: count() }).from(users).where(eq(users.role, 'customer'));
+  const [{ activeOfferings }] = await db
+    .select({ activeOfferings: count() })
+    .from(offerings)
+    .where(and(eq(offerings.isActive, true), sql`${offerings.startAt} > now()`));
+  const [{ newEnquiries }] = await db.select({ newEnquiries: count() }).from(enquiries).where(eq(enquiries.status, 'new'));
+  res.json({
+    bookings: {
+      total: byStatus('confirmed') + byStatus('cancelled') + byStatus('payment_failed'),
+      confirmed: byStatus('confirmed'),
+      cancelled: byStatus('cancelled'),
+      paymentFailed: byStatus('payment_failed'),
+    },
+    chargesPaise: money.charges,
+    refundsPaise: money.refunds,
+    netRevenuePaise: money.charges - money.refunds,
+    customers,
+    activeOfferings,
+    newEnquiries,
+  });
+});
+
+// ---------------------------------------------------------------- destinations
+const slug = z.string().trim().min(2).max(100).regex(/^[a-z0-9-]+$/, 'Slug may contain lowercase letters, numbers and dashes');
+const url = z.string().trim().url('Enter a valid image URL').max(1000);
+const DestinationSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  slug,
+  state: z.string().trim().min(2).max(100),
+  country: z.string().trim().min(2).max(100).default('India'),
+  description: z.string().trim().min(10).max(3000),
+  imageUrl: url,
+  featured: z.boolean().default(false),
+  isActive: z.boolean().default(true),
+});
+
+adminRouter.get('/destinations', async (_req, res) => {
+  res.json({ destinations: await db.select().from(destinations).orderBy(asc(destinations.name)) });
+});
+adminRouter.post('/destinations', async (req, res) => {
+  const body = DestinationSchema.strict().parse(req.body);
+  const [row] = await db.insert(destinations).values(body).returning();
+  res.status(201).json({ destination: row });
+});
+adminRouter.patch('/destinations/:id', async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const body = patchSchema(DestinationSchema).parse(req.body);
+  const [row] = await db.update(destinations).set(body).where(eq(destinations.id, id)).returning();
+  if (!row) throw new AppError(404, 'Destination not found', 'NOT_FOUND');
+  res.json({ destination: row });
+});
+
+// ---------------------------------------------------------------- flights / hotels / tours
+const destinationId = z.coerce.number().int().positive();
+const FlightSchema = z.object({
+  destinationId,
+  airline: z.string().trim().min(2).max(100),
+  flightNumber: z.string().trim().toUpperCase().min(2).max(20),
+  departureCity: z.string().trim().min(2).max(100),
+  arrivalCity: z.string().trim().min(2).max(100),
+  durationMinutes: z.coerce.number().int().min(10).max(1440),
+  isActive: z.boolean().default(true),
+});
+const HotelSchema = z.object({
+  destinationId,
+  name: z.string().trim().min(2).max(150),
+  address: z.string().trim().min(5).max(500),
+  starRating: z.coerce.number().int().min(1).max(5),
+  amenities: z.string().trim().max(1000).default(''),
+  description: z.string().trim().max(3000).default(''),
+  imageUrl: url,
+  isActive: z.boolean().default(true),
+});
+const TourSchema = z.object({
+  destinationId,
+  title: z.string().trim().min(3).max(150),
+  description: z.string().trim().min(10).max(3000),
+  durationDays: z.coerce.number().int().min(1).max(60),
+  inclusions: z.string().trim().max(2000).default(''),
+  imageUrl: url,
+  isActive: z.boolean().default(true),
+});
+
+/** Generic list/create/update for the three catalog tables. Deactivation is done via isActive=false (no deletes). */
+function catalogCrud(path: string, anyTable: typeof flights | typeof hotels | typeof tourPackages, schema: z.ZodObject<z.ZodRawShape>, key: string) {
+  // The three tables share id + destination_id; the cast keeps the generic code simple.
+  const table = anyTable as typeof flights;
+  adminRouter.get(`/${path}`, async (_req, res) => {
+    const rows = await db
+      .select({ item: table, destinationName: destinations.name })
+      .from(table)
+      .innerJoin(destinations, eq(destinations.id, table.destinationId))
+      .orderBy(asc(table.id));
+    res.json({ items: rows.map((r) => ({ ...r.item, destinationName: r.destinationName })) });
+  });
+  adminRouter.post(`/${path}`, async (req, res) => {
+    const body = schema.strict().parse(req.body);
+    const [row] = await db.insert(table).values(body as never).returning();
+    res.status(201).json({ [key]: row });
+  });
+  adminRouter.patch(`/${path}/:id`, async (req, res) => {
+    const { id } = idParam.parse(req.params);
+    const body = patchSchema(schema).parse(req.body);
+    const [row] = await db.update(table).set(body as never).where(eq(table.id, id)).returning();
+    if (!row) throw new AppError(404, 'Item not found', 'NOT_FOUND');
+    res.json({ [key]: row });
+  });
+}
+catalogCrud('flights', flights, FlightSchema, 'flight');
+catalogCrud('hotels', hotels, HotelSchema, 'hotel');
+catalogCrud('tours', tourPackages, TourSchema, 'tour');
+
+// ---------------------------------------------------------------- offerings
+const OfferingCreateSchema = z
+  .object({
+    type: z.enum(['flight', 'hotel', 'tour']),
+    parentId: z.coerce.number().int().positive(),
+    startAt: z.coerce.date(),
+    endAt: z.coerce.date(),
+    pricePaise: z.coerce.number().int().positive('Price must be greater than 0').max(100_000_000),
+    capacity: z.coerce.number().int().min(1).max(10_000),
+    isActive: z.boolean().default(true),
+  })
+  .strict()
+  .refine((o) => o.endAt > o.startAt, { message: 'End must be after start', path: ['endAt'] })
+  .refine((o) => o.startAt.getTime() > Date.now(), { message: 'Start must be in the future', path: ['startAt'] });
+
+adminRouter.get('/offerings', async (req, res) => {
+  const f = z
+    .object({
+      type: z.enum(['flight', 'hotel', 'tour']).optional(),
+      destinationId: z.coerce.number().int().positive().optional(),
+      status: z.enum(['active', 'inactive', 'all']).default('all'),
+    })
+    .parse(req.query);
+  const where = and(
+    f.type ? eq(offerings.type, f.type) : undefined,
+    f.destinationId ? eq(offeringDestinationId, f.destinationId) : undefined,
+    f.status === 'active' ? eq(offerings.isActive, true) : f.status === 'inactive' ? eq(offerings.isActive, false) : undefined,
+  );
+  res.json({ offerings: await findOfferings(where, 'start', 500) });
+});
+
+adminRouter.post('/offerings', async (req, res) => {
+  const body = OfferingCreateSchema.parse(req.body);
+  const parent =
+    body.type === 'flight'
+      ? { flightId: body.parentId }
+      : body.type === 'hotel'
+        ? { hotelId: body.parentId }
+        : { tourPackageId: body.parentId };
+  const [row] = await db
+    .insert(offerings)
+    .values({ type: body.type, ...parent, startAt: body.startAt, endAt: body.endAt, pricePaise: body.pricePaise, capacity: body.capacity, isActive: body.isActive })
+    .returning();
+  res.status(201).json({ offering: await findOfferingById(row.id) });
+});
+
+const OfferingUpdateSchema = z
+  .object({
+    startAt: z.coerce.date(),
+    endAt: z.coerce.date(),
+    pricePaise: z.coerce.number().int().positive('Price must be greater than 0').max(100_000_000),
+    capacity: z.coerce.number().int().min(0).max(10_000),
+    isActive: z.boolean(),
+  })
+  .partial()
+  .strict();
+
+adminRouter.patch('/offerings/:id', async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const body = OfferingUpdateSchema.parse(req.body);
+  const updated = await db.transaction(async (tx) => {
+    const [current] = await tx.select().from(offerings).where(eq(offerings.id, id)).for('update');
+    if (!current) throw new AppError(404, 'Offering not found', 'NOT_FOUND');
+    if ((body.startAt || body.endAt) && current.bookedCount > 0) {
+      throw new AppError(409, 'Dates cannot be changed once customers have booked. Deactivate it and create a new offering instead.', 'HAS_BOOKINGS');
+    }
+    const startAt = body.startAt ?? current.startAt;
+    const endAt = body.endAt ?? current.endAt;
+    if (endAt <= startAt) throw new AppError(400, 'End must be after start', 'VALIDATION_ERROR');
+    // Capacity may never drop below what is already booked. Checked in the WHERE clause so it is atomic.
+    const [row] = await tx
+      .update(offerings)
+      .set(body)
+      .where(and(eq(offerings.id, id), body.capacity !== undefined ? sql`${offerings.bookedCount} <= ${body.capacity}` : undefined))
+      .returning();
+    if (!row) {
+      throw new AppError(
+        409,
+        `Capacity cannot be reduced to ${body.capacity}: ${current.bookedCount} already booked.`,
+        'CAPACITY_BELOW_BOOKED',
+        { bookedCount: current.bookedCount },
+      );
+    }
+    return row;
+  });
+  // Note: price changes affect only NEW bookings. Existing bookings keep unit_price_paise from booking time.
+  res.json({ offering: await findOfferingById(updated.id) });
+});
+
+// ---------------------------------------------------------------- bookings
+adminRouter.get('/bookings', async (req, res) => {
+  const f = z
+    .object({
+      status: z.enum(['confirmed', 'cancelled', 'payment_failed']).optional(),
+      type: z.enum(['flight', 'hotel', 'tour']).optional(),
+      q: z.string().trim().max(100).optional(), // reference or customer email/name
+      from: dateOnly.optional(),
+      to: dateOnly.optional(),
+    })
+    .parse(req.query);
+  const conditions: (SQL | undefined)[] = [];
+  if (f.status) conditions.push(eq(bookings.status, f.status));
+  if (f.type) conditions.push(sql`${bookings.offeringId} in (select id from offerings where type = ${f.type})`);
+  if (f.from) conditions.push(gte(bookings.createdAt, istStartOfDay(f.from)));
+  if (f.to) conditions.push(lte(bookings.createdAt, istEndOfDay(f.to)));
+  if (f.q) {
+    const like = `%${f.q}%`;
+    conditions.push(
+      or(
+        ilike(bookings.reference, like),
+        sql`${bookings.userId} in (select id from users where email ilike ${like} or name ilike ${like})`,
+      ),
+    );
+  }
+  const list = await bookingsWithDetails(and(...conditions));
+  const people = await db.select({ id: users.id, name: users.name, email: users.email }).from(users);
+  res.json({
+    bookings: list.slice(0, 500).map((b) => ({ ...b, customer: people.find((p) => p.id === b.userId) })),
+  });
+});
+
+// ---------------------------------------------------------------- users & enquiries
+adminRouter.get('/users', async (_req, res) => {
+  const rows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      phone: users.phone,
+      role: users.role,
+      createdAt: users.createdAt,
+      bookingCount: sql<number>`(select count(*)::int from bookings b where b.user_id = ${users.id})`,
+    })
+    .from(users)
+    .orderBy(desc(users.createdAt));
+  res.json({ users: rows });
+});
+
+adminRouter.get('/enquiries', async (_req, res) => {
+  res.json({ enquiries: await db.select().from(enquiries).orderBy(desc(enquiries.createdAt)) });
+});
+
+adminRouter.patch('/enquiries/:id', async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const body = z.object({ status: z.enum(['new', 'read']) }).strict().parse(req.body);
+  const [row] = await db.update(enquiries).set(body).where(eq(enquiries.id, id)).returning();
+  if (!row) throw new AppError(404, 'Enquiry not found', 'NOT_FOUND');
+  res.json({ enquiry: row });
+});
