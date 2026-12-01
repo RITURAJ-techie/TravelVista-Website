@@ -5,6 +5,7 @@
 import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { db, type Tx } from '../db/index.js';
 import { destinations, offerings, tourPackages, transportRoutes } from '../db/schema.js';
+import { classesForOfferings, type FareClassDto } from './fareClassService.js';
 
 /** destination_id of whichever parent the offering belongs to */
 export const offeringDestinationId = sql<number>`coalesce(${transportRoutes.destinationId}, ${tourPackages.destinationId})`;
@@ -48,7 +49,8 @@ export function toOfferingDto(row: Row) {
   if (row.route) {
     const r = row.route;
     title = r.serviceName ? `${r.serviceName} ${r.serviceNumber}` : `${r.operator} ${r.serviceNumber}`;
-    subtitle = `${r.departureCity} → ${r.arrivalCity}${r.serviceClass ? ` · ${r.serviceClass}` : ''}`;
+    // Classes (Sleeper, 3A, Economy, AC Sleeper...) are listed separately, so the subtitle is just the route
+    subtitle = `${r.departureCity} → ${r.arrivalCity}`;
   } else if (o.type === 'tour' && row.tour) {
     title = row.tour.title;
     subtitle = `${row.tour.durationDays} days · ${row.destination.name}`;
@@ -77,20 +79,30 @@ export function toOfferingDto(row: Row) {
     bookable: o.isActive && row.parentActive && o.startAt.getTime() > now && o.capacity - o.bookedCount > 0,
     route: row.route,
     tour: row.tour,
+    /** Travel classes with their own price and seats (filled in by withClasses) */
+    fareClasses: [] as FareClassDto[],
   };
 }
 
 export type OfferingDto = ReturnType<typeof toOfferingDto>;
+
+async function withClasses(list: OfferingDto[], conn: typeof db | Tx = db) {
+  const map = await classesForOfferings(list, conn);
+  for (const o of list) o.fareClasses = map.get(o.id) ?? [];
+  return list;
+}
 
 export async function findOfferings(where: SQL | undefined, order: 'start' | 'newest' = 'start', limit = 200) {
   const rows = await baseOfferingQuery()
     .where(where)
     .orderBy(order === 'start' ? asc(offerings.startAt) : desc(offerings.id))
     .limit(limit);
-  return rows.map(toOfferingDto);
+  return withClasses(rows.map(toOfferingDto));
 }
 
 export async function findOfferingById(id: number, conn: typeof db | Tx = db) {
   const [row] = await baseOfferingQuery(conn).where(and(eq(offerings.id, id)));
-  return row ? toOfferingDto(row) : undefined;
+  if (!row) return undefined;
+  const [dto] = await withClasses([toOfferingDto(row)], conn);
+  return dto;
 }

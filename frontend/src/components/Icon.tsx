@@ -1,6 +1,6 @@
 import type { OfferingType } from '../lib/types';
 
-type IconName = OfferingType | 'search' | 'arrow-right' | 'arrow-left' | 'check' | 'x' | 'calendar' | 'user' | 'logout' | 'ticket' | 'edit' | 'plus' | 'minus' | 'send' | 'refresh' | 'star' | 'lock' | 'pin' | 'clock' | 'grid' | 'users' | 'mail' | 'layers' | 'menu' | 'shield' | 'undo';
+type IconName = OfferingType | 'search' | 'arrow-right' | 'arrow-left' | 'check' | 'x' | 'calendar' | 'user' | 'logout' | 'ticket' | 'edit' | 'plus' | 'minus' | 'send' | 'refresh' | 'star' | 'lock' | 'pin' | 'clock' | 'grid' | 'users' | 'mail' | 'layers' | 'menu' | 'shield' | 'undo' | 'camera';
 
 /** Small inline SVG icon set (Lucide-style strokes), so buttons and tabs look consistent and need no icon library. */
 const paths: Record<IconName, string> = {
@@ -33,6 +33,7 @@ const paths: Record<IconName, string> = {
   menu: 'M4 7h16M4 12h16M4 17h16',
   shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
   undo: 'M3 7v6h6M3 13a9 9 0 1 0 3-7.7L3 8',
+  camera: 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
 };
 
 export function Icon({ name, className = 'h-4 w-4' }: { name: IconName; className?: string }) {

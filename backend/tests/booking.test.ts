@@ -7,7 +7,7 @@ import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
 import { db, pool } from '../src/db/index.js';
 import { bookings, payments } from '../src/db/schema.js';
-import { adminToken, app, auth, createRouteOffering, createTourOffering, offeringRow, registerCustomer } from './helpers.js';
+import { adminToken, app, auth, classRow, createRouteOffering, createTourOffering, offeringRow, registerCustomer } from './helpers.js';
 
 afterAll(async () => {
   await pool.end();
@@ -243,6 +243,102 @@ describe('bus and train travel', () => {
   });
 });
 
+describe('travel classes', () => {
+  const trainClasses = [
+    { code: 'UR', pricePaise: 15_000, capacity: 50 },
+    { code: 'SL', pricePaise: 40_000, capacity: 2 },
+    { code: '3A', pricePaise: 100_000, capacity: 4 },
+    { code: '1A', pricePaise: 240_000, capacity: 1 },
+  ];
+
+  it('books a chosen class at that class price and only uses that class inventory', async () => {
+    const { offering } = await createRouteOffering('train', { classes: trainClasses });
+    const c = await registerCustomer();
+    const res = await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: offering.id, fareClass: '1A', quantity: 1 });
+    expect(res.status).toBe(201);
+    expect(res.body.booking.unitPricePaise).toBe(240_000);
+    expect((await classRow(offering.id, '1A')).booked_count).toBe(1);
+    expect((await classRow(offering.id, 'SL')).booked_count).toBe(0);
+    expect((await offeringRow(offering.id)).booked_count).toBe(1);
+
+    // 1A is now sold out, but Sleeper still has berths
+    const soldOut = await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: offering.id, fareClass: '1A', quantity: 1 });
+    expect(soldOut.status).toBe(409);
+    expect(soldOut.body.error.message).toBe('Sorry, AC First Class is sold out on this train.');
+    await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: offering.id, fareClass: 'SL', quantity: 2 }).expect(201);
+    const unreserved = await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: offering.id, fareClass: 'ur', quantity: 3 });
+    expect(unreserved.status).toBe(201);
+    expect(unreserved.body.booking.totalPaise).toBe(47_250); // 3 x Rs150 + 5% GST
+    expect((await offeringRow(offering.id)).booked_count).toBe(6);
+
+    const listing = await request(app).get(`/api/offerings/${offering.id}`);
+    expect(listing.body.offering.fareClasses.map((f: { code: string }) => f.code)).toEqual(['UR', 'SL', '3A', '1A']);
+  });
+
+  it('requires a class when there are several, and rejects classes the train does not run', async () => {
+    const { offering } = await createRouteOffering('train', { classes: trainClasses });
+    const c = await registerCustomer();
+    const none = await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: offering.id, quantity: 1 });
+    expect(none.status).toBe(400);
+    expect(none.body.error.code).toBe('CLASS_REQUIRED');
+    const wrong = await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: offering.id, fareClass: '2A', quantity: 1 });
+    expect(wrong.body.error.code).toBe('CLASS_NOT_OFFERED');
+    const quote = await request(app).get('/api/bookings/quote').query({ offeringId: offering.id, fareClass: '3A', quantity: 2 }).set(auth(c.token));
+    expect(quote.body.price.subtotalPaise).toBe(200_000);
+  });
+
+  it('last berth in a class: simultaneous attempts, exactly one wins; cancelling restores that class', async () => {
+    const { offering } = await createRouteOffering('train', { classes: trainClasses });
+    const racers = await Promise.all(Array.from({ length: 6 }, (_, i) => registerCustomer(`Racer ${i}`)));
+    const results = await Promise.all(
+      racers.map((r) => request(app).post('/api/bookings').set(auth(r.token)).send({ offeringId: offering.id, fareClass: '1A', quantity: 1 })),
+    );
+    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+    expect((await classRow(offering.id, '1A')).booked_count).toBe(1);
+    const winner = results.find((r) => r.status === 201)!;
+    const owner = racers[results.indexOf(winner)];
+    await request(app).post(`/api/bookings/${winner.body.booking.id}/cancel`).set(auth(owner.token)).expect(200);
+    expect((await classRow(offering.id, '1A')).booked_count).toBe(0);
+    expect((await offeringRow(offering.id)).booked_count).toBe(0);
+  });
+
+  it('admin creates offerings with classes and edits each class', async () => {
+    const { route } = await createRouteOffering('flight');
+    const adminTok = await adminToken();
+    const start = new Date(Date.now() + 20 * 86_400_000);
+    const created = await request(app)
+      .post('/api/admin/offerings')
+      .set(auth(adminTok))
+      .send({
+        type: 'flight', parentId: route.id, startAt: start.toISOString(), endAt: new Date(start.getTime() + 7_200_000).toISOString(),
+        classes: [{ code: 'ECONOMY', pricePaise: 450_000, capacity: 60 }, { code: 'BUSINESS', pricePaise: 1_500_000, capacity: 8 }],
+      });
+    expect(created.status).toBe(201);
+    const o = created.body.offering;
+    expect(o.capacity).toBe(68);
+    expect(o.pricePaise).toBe(450_000); // "from" price = cheapest class
+    const bad = await request(app).post('/api/admin/offerings').set(auth(adminTok)).send({
+      type: 'flight', parentId: route.id, startAt: start.toISOString(), endAt: new Date(start.getTime() + 7_200_000).toISOString(),
+      classes: [{ code: 'SL', pricePaise: 1000, capacity: 1 }],
+    });
+    expect(bad.body.error.code).toBe('BAD_CLASS');
+
+    const c = await registerCustomer();
+    await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: o.id, fareClass: 'BUSINESS', quantity: 3 }).expect(201);
+    const business = o.fareClasses.find((f: { code: string }) => f.code === 'BUSINESS');
+    const tooLow = await request(app).patch(`/api/admin/fare-classes/${business.id}`).set(auth(adminTok)).send({ capacity: 2 });
+    expect(tooLow.body.error.code).toBe('CAPACITY_BELOW_BOOKED');
+    const ok = await request(app).patch(`/api/admin/fare-classes/${business.id}`).set(auth(adminTok)).send({ capacity: 3, pricePaise: 1_600_000 });
+    expect(ok.status).toBe(200);
+    expect(ok.body.offering.capacity).toBe(63);
+    // Multi-class offerings can't be edited with a single price/capacity
+    expect((await request(app).patch(`/api/admin/offerings/${o.id}`).set(auth(adminTok)).send({ capacity: 10 })).body.error.code).toBe('MULTI_CLASS');
+    const added = await request(app).post(`/api/admin/offerings/${o.id}/classes`).set(auth(adminTok)).send({ code: 'FIRST', pricePaise: 3_000_000, capacity: 4 });
+    expect(added.status).toBe(201);
+    expect(added.body.offering.fareClasses.map((f: { code: string }) => f.code)).toEqual(['ECONOMY', 'BUSINESS', 'FIRST']);
+  });
+});
+
 describe('admin rules', () => {
   it('rejects capacity below the quantity already booked, and deactivation keeps history', async () => {
     const { offering } = await createTourOffering({ capacity: 5 });
@@ -362,6 +458,27 @@ describe('admin rules', () => {
         coalesce(sum(amount_paise) filter (where type='charge' and status='success'),0)::int as c,
         coalesce(sum(amount_paise) filter (where type='refund' and status='success'),0)::int as r from payments`)).rows[0] as { c: number; r: number };
     expect(stats.body.netRevenuePaise).toBe(sums.c - sums.r);
+  });
+});
+
+describe('photo upload', () => {
+  // 1x1 transparent PNG
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+
+  it('admin uploads a destination photo; it is saved and served; bad files and customers are rejected', async () => {
+    const { dest } = await createTourOffering();
+    const adminTok = await adminToken();
+    const res = await request(app).post(`/api/admin/destinations/${dest.id}/photo`).set(auth(adminTok)).attach('photo', png, { filename: 'agra.png', contentType: 'image/png' });
+    expect(res.status).toBe(200);
+    expect(res.body.destination.imageUrl).toMatch(/^\/uploads\/[0-9a-f-]+\.png$/);
+    const served = await request(app).get(res.body.destination.imageUrl);
+    expect(served.status).toBe(200);
+    expect(served.headers['content-type']).toBe('image/png');
+
+    const text = await request(app).post(`/api/admin/destinations/${dest.id}/photo`).set(auth(adminTok)).attach('photo', Buffer.from('hello'), { filename: 'x.txt', contentType: 'text/plain' });
+    expect(text.status).toBe(400);
+    const c = await registerCustomer();
+    expect((await request(app).post(`/api/admin/destinations/${dest.id}/photo`).set(auth(c.token)).attach('photo', png, { filename: 'a.png', contentType: 'image/png' })).status).toBe(403);
   });
 });
 

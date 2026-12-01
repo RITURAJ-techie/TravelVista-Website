@@ -58,4 +58,18 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   return data as T;
 }
 
+/** Uploaded photos live on the API server (/uploads/...); bundled ones (/places/...) and full URLs are used as-is. */
+export const assetUrl = (src: string) => (src.startsWith('/uploads/') ? `${BASE}${src}` : src);
+
+/** Upload one file as multipart/form-data (used for admin photo uploads). */
+export async function uploadFile<T>(path: string, field: string, file: File): Promise<T> {
+  const body = new FormData();
+  body.append(field, file);
+  const token = tokenStore.get();
+  const res = await fetch(`${BASE}/api${path}`, { method: 'POST', body, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, data?.error?.message ?? `Upload failed (${res.status})`, data?.error?.code ?? 'ERROR', data);
+  return data as T;
+}
+
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');

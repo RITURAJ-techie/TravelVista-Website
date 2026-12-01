@@ -34,7 +34,8 @@ function PaymentRows({ payments }: { payments: Payment[] }) {
 }
 
 function ChangeQuantity({ booking, onDone }: { booking: Booking; onDone: (f: Flash) => void }) {
-  const max = Math.min(10, booking.quantity + booking.offering.remaining);
+  // You can add only as many as are still free in your own class (e.g. Sleeper)
+  const max = Math.min(10, booking.quantity + (booking.fareClass?.remaining ?? booking.offering.remaining));
   const [qty, setQty] = useState(booking.quantity);
   const [outcome, setOutcome] = useState<'success' | 'failure'>('success');
   const [busy, setBusy] = useState(false);
@@ -152,7 +153,7 @@ function BookingCard({ booking: b, reviewed, onChanged }: { booking: Booking; re
   return (
     <li className="card overflow-hidden">
       <div className="flex flex-col sm:flex-row">
-        <div className="h-36 w-full shrink-0 overflow-hidden sm:h-auto sm:w-48"><OfferingImage offering={o} className="h-full w-full" /></div>
+        <OfferingImage offering={o} label={false} className="h-40 w-full shrink-0 sm:h-auto sm:w-56" />
         <div className="flex-1 p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
@@ -164,6 +165,7 @@ function BookingCard({ booking: b, reviewed, onChanged }: { booking: Booking; re
           </div>
           <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
             <p><span className="text-slate-500">Reference</span> <span className="font-mono font-semibold">{b.reference}</span></p>
+            {b.fareClass && b.offering.fareClasses.length > 1 && <p><span className="text-slate-500">Class</span> <b>{b.fareClass.label}</b></p>}
             <p><span className="text-slate-500">Quantity</span> <b>{b.quantity}</b></p>
             <p><span className="text-slate-500">Total</span> <b>{formatINR(b.totalPaise)}</b> <span className="text-xs text-slate-500">({formatINR(b.unitPricePaise)} × {b.quantity} + GST)</span></p>
           </div>

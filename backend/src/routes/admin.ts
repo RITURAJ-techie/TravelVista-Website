@@ -3,8 +3,10 @@ import { Router } from 'express';
 import { and, asc, count, desc, eq, gte, ilike, lte, or, sql, type SQL } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { db } from '../db/index.js';
-import { bookings, destinations, enquiries, offerings, payments, tourPackages, TRANSPORT_MODES, transportRoutes, users } from '../db/schema.js';
+import { db, type Tx } from '../db/index.js';
+import { bookings, destinations, enquiries, fareClasses, offerings, payments, tourPackages, TRANSPORT_MODES, transportRoutes, users } from '../db/schema.js';
+import { FARE_CLASS_CATALOG, fareClassDef, type Mode } from '../lib/fareClasses.js';
+import { ensureFareClasses, syncOfferingTotals } from '../services/fareClassService.js';
 import { AppError } from '../lib/errors.js';
 import { dateOnly, email, idParam, istEndOfDay, istStartOfDay, patchSchema } from '../lib/validation.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
@@ -61,7 +63,12 @@ adminRouter.get('/stats', async (_req, res) => {
 
 // ---------------------------------------------------------------- destinations
 const slug = z.string().trim().min(2).max(100).regex(/^[a-z0-9-]+$/, 'Slug may contain lowercase letters, numbers and dashes');
-const url = z.string().trim().url('Enter a valid image URL').max(1000);
+// Image: a full https URL, a photo bundled with the frontend (/places/...), an uploaded photo (/uploads/...), or empty
+const url = z
+  .string()
+  .trim()
+  .max(1000)
+  .refine((v) => v === '' || /^\/(places|uploads)\/[\w.-]+$/.test(v) || /^https?:\/\//.test(v), 'Enter a full image URL, or upload a photo');
 const DestinationSchema = z.object({
   name: z.string().trim().min(2).max(100),
   slug,
@@ -151,20 +158,40 @@ function catalogCrud(path: string, anyTable: typeof transportRoutes | typeof tou
 catalogCrud('routes', transportRoutes, RouteSchema, 'route');
 catalogCrud('tours', tourPackages, TourSchema, 'tour');
 
-// ---------------------------------------------------------------- offerings
+// ---------------------------------------------------------------- offerings & their travel classes
+const money = z.coerce.number().int().positive('Price must be greater than 0').max(100_000_000);
+const ClassInput = z.object({ code: z.string().trim().toUpperCase().max(20), pricePaise: money, capacity: z.coerce.number().int().min(1).max(10_000) }).strict();
+const DEFAULT_CLASS: Record<Mode, string> = { flight: 'ECONOMY', train: '3A', bus: 'AC_SEATER', tour: 'STANDARD' };
+
 const OfferingCreateSchema = z
   .object({
     type: z.enum(['flight', 'bus', 'train', 'tour']),
     parentId: z.coerce.number().int().positive(),
     startAt: z.coerce.date(),
     endAt: z.coerce.date(),
-    pricePaise: z.coerce.number().int().positive('Price must be greater than 0').max(100_000_000),
-    capacity: z.coerce.number().int().min(1).max(10_000),
+    // Either a list of classes, or a single price + capacity (creates the mode's default class)
+    classes: z.array(ClassInput).min(1).max(8).optional(),
+    pricePaise: money.optional(),
+    capacity: z.coerce.number().int().min(1).max(10_000).optional(),
     isActive: z.boolean().default(true),
   })
   .strict()
   .refine((o) => o.endAt > o.startAt, { message: 'End must be after start', path: ['endAt'] })
-  .refine((o) => o.startAt.getTime() > Date.now(), { message: 'Start must be in the future', path: ['startAt'] });
+  .refine((o) => o.startAt.getTime() > Date.now(), { message: 'Start must be in the future', path: ['startAt'] })
+  .refine((o) => o.classes || (o.pricePaise && o.capacity), { message: 'Add at least one class with a price and capacity', path: ['classes'] });
+
+function checkClassCodes(mode: Mode, codes: string[]) {
+  for (const c of codes) {
+    if (!fareClassDef(mode, c)) {
+      throw new AppError(400, `"${c}" is not a ${mode} class. Use one of: ${FARE_CLASS_CATALOG[mode].map((d) => d.code).join(', ')}`, 'BAD_CLASS');
+    }
+  }
+  if (new Set(codes).size !== codes.length) throw new AppError(400, 'Each class can only be added once', 'BAD_CLASS');
+}
+
+adminRouter.get('/fare-class-catalog', (_req, res) => {
+  res.json({ catalog: FARE_CLASS_CATALOG });
+});
 
 adminRouter.get('/offerings', async (req, res) => {
   const f = z
@@ -190,55 +217,97 @@ adminRouter.post('/offerings', async (req, res) => {
     if (!route) throw new AppError(404, 'Route not found', 'NOT_FOUND');
     if (route.mode !== body.type) throw new AppError(400, `That route is a ${route.mode} route, not a ${body.type} route`, 'TYPE_MISMATCH');
   }
+  const classes = body.classes ?? [{ code: DEFAULT_CLASS[body.type], pricePaise: body.pricePaise!, capacity: body.capacity! }];
+  checkClassCodes(body.type, classes.map((c) => c.code));
   const parent = body.type === 'tour' ? { tourPackageId: body.parentId } : { routeId: body.parentId };
-  const [row] = await db
-    .insert(offerings)
-    .values({ type: body.type, ...parent, startAt: body.startAt, endAt: body.endAt, pricePaise: body.pricePaise, capacity: body.capacity, isActive: body.isActive })
-    .returning();
-  res.status(201).json({ offering: await findOfferingById(row.id) });
+  const id = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(offerings)
+      .values({
+        type: body.type, ...parent, startAt: body.startAt, endAt: body.endAt, isActive: body.isActive,
+        pricePaise: Math.min(...classes.map((c) => c.pricePaise)),
+        capacity: classes.reduce((n, c) => n + c.capacity, 0),
+      })
+      .returning();
+    await ensureFareClasses(tx, row.id, body.type, classes);
+    return row.id;
+  });
+  res.status(201).json({ offering: await findOfferingById(id) });
 });
 
 const OfferingUpdateSchema = z
   .object({
     startAt: z.coerce.date(),
     endAt: z.coerce.date(),
-    pricePaise: z.coerce.number().int().positive('Price must be greater than 0').max(100_000_000),
+    // Only for offerings with ONE class (e.g. tours). Multi-class offerings are edited per class.
+    pricePaise: money,
     capacity: z.coerce.number().int().min(0).max(10_000),
     isActive: z.boolean(),
   })
   .partial()
   .strict();
 
+/** Change one class's price/capacity. Capacity can never go below what is already booked (checked atomically). */
+async function updateFareClass(tx: Tx, classId: number, changes: { pricePaise?: number; capacity?: number }) {
+  const [row] = await tx
+    .update(fareClasses)
+    .set(changes)
+    .where(and(eq(fareClasses.id, classId), changes.capacity !== undefined ? sql`${fareClasses.bookedCount} <= ${changes.capacity}` : undefined))
+    .returning();
+  if (!row) {
+    const [current] = await tx.select().from(fareClasses).where(eq(fareClasses.id, classId));
+    if (!current) throw new AppError(404, 'Class not found', 'NOT_FOUND');
+    throw new AppError(409, `Capacity cannot be reduced to ${changes.capacity}: ${current.bookedCount} already booked.`, 'CAPACITY_BELOW_BOOKED', {
+      bookedCount: current.bookedCount,
+    });
+  }
+  await syncOfferingTotals(tx, row.offeringId);
+  return row;
+}
+
 adminRouter.patch('/offerings/:id', async (req, res) => {
   const { id } = idParam.parse(req.params);
   const body = OfferingUpdateSchema.parse(req.body);
-  const updated = await db.transaction(async (tx) => {
-    const [current] = await tx.select().from(offerings).where(eq(offerings.id, id)).for('update');
+  await db.transaction(async (tx) => {
+    const [current] = await tx.select().from(offerings).where(eq(offerings.id, id));
     if (!current) throw new AppError(404, 'Offering not found', 'NOT_FOUND');
+    if (body.pricePaise !== undefined || body.capacity !== undefined) {
+      const classes = await tx.select().from(fareClasses).where(eq(fareClasses.offeringId, id));
+      if (classes.length !== 1) {
+        throw new AppError(400, 'This offering has several classes. Edit the price and capacity of each class instead.', 'MULTI_CLASS');
+      }
+      await updateFareClass(tx, classes[0].id, { pricePaise: body.pricePaise, capacity: body.capacity });
+    }
     if ((body.startAt || body.endAt) && current.bookedCount > 0) {
       throw new AppError(409, 'Dates cannot be changed once customers have booked. Deactivate it and create a new offering instead.', 'HAS_BOOKINGS');
     }
     const startAt = body.startAt ?? current.startAt;
     const endAt = body.endAt ?? current.endAt;
     if (endAt <= startAt) throw new AppError(400, 'End must be after start', 'VALIDATION_ERROR');
-    // Capacity may never drop below what is already booked. Checked in the WHERE clause so it is atomic.
-    const [row] = await tx
-      .update(offerings)
-      .set(body)
-      .where(and(eq(offerings.id, id), body.capacity !== undefined ? sql`${offerings.bookedCount} <= ${body.capacity}` : undefined))
-      .returning();
-    if (!row) {
-      throw new AppError(
-        409,
-        `Capacity cannot be reduced to ${body.capacity}: ${current.bookedCount} already booked.`,
-        'CAPACITY_BELOW_BOOKED',
-        { bookedCount: current.bookedCount },
-      );
-    }
-    return row;
+    const { startAt: s1, endAt: e1, isActive } = body;
+    if (s1 || e1 || isActive !== undefined) await tx.update(offerings).set({ startAt: s1, endAt: e1, isActive }).where(eq(offerings.id, id));
   });
   // Note: price changes affect only NEW bookings. Existing bookings keep unit_price_paise from booking time.
-  res.json({ offering: await findOfferingById(updated.id) });
+  res.json({ offering: await findOfferingById(id) });
+});
+
+adminRouter.patch('/fare-classes/:id', async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const body = z.object({ pricePaise: money, capacity: z.coerce.number().int().min(0).max(10_000) }).partial().strict().parse(req.body);
+  const row = await db.transaction((tx) => updateFareClass(tx, id, body));
+  res.json({ offering: await findOfferingById(row.offeringId) });
+});
+
+adminRouter.post('/offerings/:id/classes', async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const body = ClassInput.parse(req.body);
+  const [current] = await db.select().from(offerings).where(eq(offerings.id, id));
+  if (!current) throw new AppError(404, 'Offering not found', 'NOT_FOUND');
+  checkClassCodes(current.type, [body.code]);
+  const exists = await db.select({ id: fareClasses.id }).from(fareClasses).where(and(eq(fareClasses.offeringId, id), eq(fareClasses.code, body.code)));
+  if (exists.length) throw new AppError(409, 'This class is already on the offering', 'DUPLICATE');
+  await db.transaction((tx) => ensureFareClasses(tx, id, current.type, [body]));
+  res.status(201).json({ offering: await findOfferingById(id) });
 });
 
 // ---------------------------------------------------------------- bookings

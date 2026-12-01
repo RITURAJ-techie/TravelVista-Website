@@ -4,10 +4,11 @@ import { OfferingCard } from '../components/OfferingCard';
 import { EmptyState, ErrorState, PageHeader, SkeletonGrid } from '../components/ui';
 import { useApi } from '../hooks/useApi';
 import { isTransport, typePlural } from '../lib/format';
+import { CLASS_CATALOG } from '../lib/fareClasses';
 import { Icon } from '../components/Icon';
 import type { Destination, Offering, OfferingType } from '../lib/types';
 
-const FILTER_KEYS = ['destination', 'from', 'to', 'minPrice', 'maxPrice', 'departureCity'] as const;
+const FILTER_KEYS = ['destination', 'from', 'to', 'minPrice', 'maxPrice', 'departureCity', 'fareClass'] as const;
 type Filters = Record<(typeof FILTER_KEYS)[number], string>;
 
 const copy = {
@@ -30,7 +31,7 @@ export default function Browse({ type }: { type: OfferingType }) {
   const transport = isTransport(type);
   const { data: cityData } = useApi<{ cities: string[] }>(transport ? '/departure-cities' : null, { mode: type });
   const query: Record<string, string> = { type };
-  for (const k of FILTER_KEYS) if (current[k] && (k !== 'departureCity' || transport)) query[k] = current[k];
+  for (const k of FILTER_KEYS) if (current[k] && ((k !== 'departureCity' && k !== 'fareClass') || transport)) query[k] = current[k];
   const { data, error, loading, reload } = useApi<{ offerings: Offering[] }>('/offerings', query);
 
   const apply = (e: FormEvent) => {
@@ -58,6 +59,15 @@ export default function Browse({ type }: { type: OfferingType }) {
                 <select id="f-city" className="input" value={draft.departureCity} onChange={set('departureCity')}>
                   <option value="">Any city</option>
                   {cityData?.cities.map((c) => <option key={c}>{c}</option>)}
+                </select>
+              </div>
+            )}
+            {transport && (
+              <div>
+                <label className="label" htmlFor="f-class">Class</label>
+                <select id="f-class" className="input" value={draft.fareClass} onChange={set('fareClass')}>
+                  <option value="">Any class</option>
+                  {CLASS_CATALOG[type].map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
                 </select>
               </div>
             )}

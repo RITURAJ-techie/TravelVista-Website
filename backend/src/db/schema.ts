@@ -12,6 +12,7 @@
  * Bookings always point at an offering.
  */
 import { sql } from 'drizzle-orm';
+import { ALL_FARE_CLASS_CODES } from '../lib/fareClasses.js';
 import {
   boolean,
   check,
@@ -166,6 +167,35 @@ export const offerings = pgTable(
   ],
 );
 
+/**
+ * A travel class on one dated offering (Sleeper / 3A / Economy / Business / AC Sleeper / Standard ...).
+ * Inventory and price live here; offerings.capacity / booked_count / price_paise are kept as the
+ * totals and the lowest ("from") price by the booking service in the same transaction.
+ */
+export const fareClasses = pgTable(
+  'fare_classes',
+  {
+    id: serial('id').primaryKey(),
+    offeringId: integer('offering_id')
+      .notNull()
+      .references(() => offerings.id, { onDelete: 'restrict' }),
+    code: varchar('code', { length: 20 }).notNull(),
+    label: varchar('label', { length: 60 }).notNull(),
+    pricePaise: integer('price_paise').notNull(),
+    capacity: integer('capacity').notNull(),
+    bookedCount: integer('booked_count').notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('fare_classes_offering_code_unique').on(t.offeringId, t.code),
+    check('fare_classes_code_known', sql.raw(`code IN (${ALL_FARE_CLASS_CODES.map((c) => `'${c}'`).join(', ')})`)),
+    check('fare_classes_price_positive', sql`${t.pricePaise} > 0`),
+    check('fare_classes_capacity_non_negative', sql`${t.capacity} >= 0`),
+    // Per-class overbooking guard
+    check('fare_classes_booked_within_capacity', sql`${t.bookedCount} >= 0 AND ${t.bookedCount} <= ${t.capacity}`),
+  ],
+);
+
 export const bookings = pgTable(
   'bookings',
   {
@@ -177,6 +207,10 @@ export const bookings = pgTable(
     offeringId: integer('offering_id')
       .notNull()
       .references(() => offerings.id, { onDelete: 'restrict' }),
+    // The travel class booked (Sleeper, Economy, AC Sleeper, Standard ...)
+    fareClassId: integer('fare_class_id')
+      .notNull()
+      .references(() => fareClasses.id, { onDelete: 'restrict' }),
     quantity: integer('quantity').notNull(),
     unitPricePaise: integer('unit_price_paise').notNull(),
     subtotalPaise: integer('subtotal_paise').notNull(),
@@ -195,6 +229,7 @@ export const bookings = pgTable(
     check('bookings_cancelled_at_matches', sql`(${t.status} = 'cancelled') = (${t.cancelledAt} IS NOT NULL)`),
     index('bookings_user_idx').on(t.userId),
     index('bookings_offering_idx').on(t.offeringId),
+    index('bookings_fare_class_idx').on(t.fareClassId),
   ],
 );
 
@@ -257,3 +292,4 @@ export const enquiries = pgTable('enquiries', {
 export type User = typeof users.$inferSelect;
 export type Offering = typeof offerings.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
+export type FareClass = typeof fareClasses.$inferSelect;

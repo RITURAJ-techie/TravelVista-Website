@@ -7,7 +7,7 @@ import { bookings, payments } from '../db/schema.js';
 import { AppError } from '../lib/errors.js';
 import { idParam } from '../lib/validation.js';
 import { requireAuth, requireCustomer } from '../middleware/auth.js';
-import { bookingsWithDetails, cancelBooking, changeQuantity, checkout, MAX_QUANTITY } from '../services/bookingService.js';
+import { bookingsWithDetails, cancelBooking, changeQuantity, checkout, MAX_QUANTITY, resolveFareClass } from '../services/bookingService.js';
 import { computePrice, TAX_PERCENT } from '../lib/pricing.js';
 import { findOfferingById } from '../services/offeringQuery.js';
 
@@ -17,13 +17,16 @@ bookingsRouter.use(requireAuth, requireCustomer);
 const quantity = z.coerce.number().int().min(1, 'Quantity must be at least 1').max(MAX_QUANTITY, `You can book at most ${MAX_QUANTITY} at a time`);
 // Simulated payment: the customer chooses the outcome. No card/UPI details are ever collected.
 const simulatePayment = z.enum(['success', 'failure']).default('success');
+// Travel class code, e.g. SL, 3A, 1A, UR, ECONOMY, BUSINESS, AC_SLEEPER. Optional when the offering has one class.
+const fareClass = z.string().trim().toUpperCase().max(20).optional();
 
 /** Price preview for the checkout page. The server is the single source of truth for totals. */
 bookingsRouter.get('/quote', async (req, res) => {
-  const q = z.object({ offeringId: z.coerce.number().int().positive(), quantity }).parse(req.query);
+  const q = z.object({ offeringId: z.coerce.number().int().positive(), fareClass, quantity }).parse(req.query);
   const offering = await findOfferingById(q.offeringId);
   if (!offering) throw new AppError(404, 'Offering not found', 'NOT_FOUND');
-  res.json({ offering, price: computePrice(offering.pricePaise, q.quantity), taxPercent: TAX_PERCENT });
+  const fc = resolveFareClass(offering, q.fareClass);
+  res.json({ offering, fareClass: fc, price: computePrice(fc.pricePaise, q.quantity), taxPercent: TAX_PERCENT });
 });
 
 bookingsRouter.get('/', async (req, res) => {
@@ -49,11 +52,11 @@ bookingsRouter.get('/:id', async (req, res) => {
   res.json({ booking });
 });
 
-const CheckoutSchema = z.object({ offeringId: z.coerce.number().int().positive(), quantity, simulatePayment }).strict();
+const CheckoutSchema = z.object({ offeringId: z.coerce.number().int().positive(), fareClass, quantity, simulatePayment }).strict();
 
 bookingsRouter.post('/', async (req, res) => {
   const body = CheckoutSchema.parse(req.body);
-  const result = await checkout(req.user!.id, body.offeringId, body.quantity, body.simulatePayment);
+  const result = await checkout(req.user!.id, body.offeringId, body.fareClass, body.quantity, body.simulatePayment);
   if (!result.ok) {
     res.status(402).json({
       error: { code: 'PAYMENT_FAILED', message: 'The simulated payment was declined. No booking was confirmed and nothing was charged.' },

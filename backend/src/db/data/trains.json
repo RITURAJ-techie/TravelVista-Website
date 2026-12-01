@@ -15,7 +15,14 @@
       "distanceKm": 2065,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 385000,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "SL",
+        "3A",
+        "2A",
+        "1A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12433",
@@ -30,7 +37,13 @@
       "distanceKm": 2065,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 385000,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "3A",
+        "2A",
+        "1A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12002",
@@ -45,7 +58,12 @@
       "distanceKm": 204,
       "cls": "AC Chair Car (CC)",
       "farePaise": 48500,
-      "capacity": 78
+      "capacity": 78,
+      "classes": [
+        "CC",
+        "EC"
+      ],
+      "baseClass": "CC"
     },
     {
       "number": "12494",
@@ -60,7 +78,13 @@
       "distanceKm": 196,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 73500,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "3A",
+        "2A",
+        "1A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12987",
@@ -75,7 +99,14 @@
       "distanceKm": 1392,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 210500,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "UR",
+        "SL",
+        "3A",
+        "2A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12307",
@@ -90,7 +121,14 @@
       "distanceKm": 1385,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 209500,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "UR",
+        "SL",
+        "3A",
+        "2A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12171",
@@ -105,7 +143,14 @@
       "distanceKm": 1390,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 210500,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "UR",
+        "3A",
+        "2A",
+        "1A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12161",
@@ -120,7 +165,14 @@
       "distanceKm": 1390,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 210500,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "UR",
+        "SL",
+        "3A",
+        "2A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12998",
@@ -135,7 +187,13 @@
       "distanceKm": 469,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 77000,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "UR",
+        "SL",
+        "3A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12015",
@@ -150,7 +208,12 @@
       "distanceKm": 324,
       "cls": "AC Chair Car (CC)",
       "farePaise": 61500,
-      "capacity": 78
+      "capacity": 78,
+      "classes": [
+        "CC",
+        "EC"
+      ],
+      "baseClass": "CC"
     },
     {
       "number": "12958",
@@ -165,7 +228,13 @@
       "distanceKm": 324,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 73500,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "3A",
+        "2A",
+        "1A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12239",
@@ -180,7 +249,13 @@
       "distanceKm": 1216,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 231500,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "3A",
+        "2A",
+        "1A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12955",
@@ -195,7 +270,15 @@
       "distanceKm": 1216,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 185000,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "UR",
+        "SL",
+        "3A",
+        "2A",
+        "1A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12677",
@@ -210,7 +293,12 @@
       "distanceKm": 580,
       "cls": "AC Chair Car (CC)",
       "farePaise": 81000,
-      "capacity": 78
+      "capacity": 78,
+      "classes": [
+        "UR",
+        "CC"
+      ],
+      "baseClass": "CC"
     },
     {
       "number": "12257",
@@ -225,7 +313,11 @@
       "distanceKm": 584,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 93500,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "3A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12623",
@@ -240,7 +332,15 @@
       "distanceKm": 712,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 112000,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "UR",
+        "SL",
+        "3A",
+        "2A",
+        "1A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12697",
@@ -255,7 +355,14 @@
       "distanceKm": 716,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 112500,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "UR",
+        "SL",
+        "3A",
+        "2A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12562",
@@ -270,7 +377,15 @@
       "distanceKm": 828,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 129000,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "UR",
+        "SL",
+        "3A",
+        "2A",
+        "1A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12560",
@@ -285,7 +400,15 @@
       "distanceKm": 828,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 129000,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "UR",
+        "SL",
+        "3A",
+        "2A",
+        "1A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12381",
@@ -300,7 +423,15 @@
       "distanceKm": 756,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 118500,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "UR",
+        "SL",
+        "3A",
+        "2A",
+        "1A"
+      ],
+      "baseClass": "3A"
     },
     {
       "number": "12369",
@@ -315,7 +446,14 @@
       "distanceKm": 805,
       "cls": "AC 3 Tier (3A)",
       "farePaise": 125500,
-      "capacity": 64
+      "capacity": 64,
+      "classes": [
+        "UR",
+        "SL",
+        "3A",
+        "2A"
+      ],
+      "baseClass": "3A"
     }
   ]
 }

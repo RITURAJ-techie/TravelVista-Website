@@ -52,6 +52,19 @@ export interface TourPackage {
   isActive: boolean;
 }
 
+/** One travel class on an offering (Sleeper, 3A, Economy, AC Sleeper, Standard ...) with its own price and seats */
+export interface FareClass {
+  id: number;
+  code: string;
+  label: string;
+  short: string;
+  note?: string;
+  pricePaise: number;
+  capacity: number;
+  bookedCount: number;
+  remaining: number;
+}
+
 export interface Offering {
   id: number;
   type: OfferingType;
@@ -73,6 +86,7 @@ export interface Offering {
   bookable: boolean;
   route: TransportRoute | null;
   tour: TourPackage | null;
+  fareClasses: FareClass[];
 }
 
 export interface Payment {
@@ -109,6 +123,8 @@ export interface Booking {
   updatedAt: string;
   cancelledAt: string | null;
   offering: Offering;
+  fareClass: FareClass | null;
+  fareClassId: number;
   payments: Payment[];
   customer?: { id: number; name: string; email: string };
 }

@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { InstagramEmbed } from '../components/InstagramEmbed';
+import { ClassPicker, defaultClass } from '../components/ClassPicker';
 import { OfferingImage } from '../components/OfferingImage';
 import { AvailabilityBadge, BackLink, ErrorState, Spinner, Stars } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
@@ -21,6 +22,7 @@ function Fact({ label, value }: { label: string; value: ReactNode }) {
 export default function OfferingDetail() {
   const { id } = useParams();
   const { user } = useAuth();
+  const [picked, setPicked] = useState<string>();
   const { data, error, loading, reload } = useApi<{ offering: Offering; reviews: Review[]; rating: { average: number | null; count: number } | null }>(`/offerings/${id}`);
   if (loading) return <Spinner />;
   if (error || !data) return <div className="container-page py-10"><ErrorState message={error ?? 'Not found'} onRetry={reload} /></div>;
@@ -29,6 +31,9 @@ export default function OfferingDetail() {
   const unit = unitNoun[o.type];
   const r = o.route;
 
+  const multiClass = o.fareClasses.length > 1;
+  const chosen = o.fareClasses.find((c) => c.code === picked) ?? defaultClass(o);
+  const checkoutPath = `/checkout/${o.id}${chosen && multiClass ? `?class=${chosen.code}` : ''}`;
   let reason = '';
   if (!o.isActive || !o.parentActive) reason = 'This offering is no longer available.';
   else if (o.hasStarted) reason = 'This departure has already started.';
@@ -39,7 +44,7 @@ export default function OfferingDetail() {
       <BackLink to={back}>Back to {o.type === 'tour' ? 'tours' : o.type === 'bus' ? 'buses' : `${o.type}s`}</BackLink>
       <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
         <article>
-          <div className="overflow-hidden rounded-2xl shadow-sm"><OfferingImage offering={o} className="aspect-[2/1] h-auto w-full" /></div>
+          <OfferingImage offering={o} size="lg" className="aspect-[2/1] h-auto w-full rounded-2xl shadow-sm" />
           <div className="mt-6">
             <p className="text-sm font-semibold text-teal-700">{typeLabel[o.type]} · {o.destination.name}, {o.destination.state}</p>
             <h1 className="mt-1 text-3xl font-bold text-navy-900">{o.title}</h1>
@@ -58,7 +63,7 @@ export default function OfferingDetail() {
                 <Fact label="Duration" value={formatDuration(r.durationMinutes)} />
                 <Fact label={o.type === 'flight' ? 'Airline' : 'Operator'} value={r.operator} />
                 <Fact label={o.type === 'train' ? 'Train number' : o.type === 'bus' ? 'Bus service' : 'Flight number'} value={r.serviceNumber} />
-                {r.serviceClass && <Fact label={o.type === 'flight' ? 'Cabin' : o.type === 'train' ? 'Class' : 'Coach'} value={r.serviceClass} />}
+                {o.fareClasses.length === 1 && <Fact label={o.type === 'flight' ? 'Cabin' : 'Class'} value={o.fareClasses[0].label} />}
               </>
             )}
             {o.type === 'tour' && o.tour && (
@@ -116,22 +121,29 @@ export default function OfferingDetail() {
           <div className="card p-5">
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-3xl font-bold text-navy-900">{formatINR(o.pricePaise)}</p>
-                <p className="text-sm text-slate-500">per {o.unitLabel} · + 5% GST</p>
+                {multiClass && <p className="text-xs text-slate-500">from</p>}
+                <p className="text-3xl font-bold text-navy-900">{formatINR(chosen?.pricePaise ?? o.pricePaise)}</p>
+                <p className="text-sm text-slate-500">per {o.unitLabel}{chosen && multiClass ? ` · ${chosen.label}` : ''} · + 5% GST</p>
               </div>
               <AvailabilityBadge offering={o} />
             </div>
+            {multiClass && (
+              <div className="mt-4">
+                <p className="mb-2 text-sm font-semibold text-navy-900">Choose your class</p>
+                <ClassPicker offering={o} selected={chosen?.code} onSelect={setPicked} disabled={!!reason} />
+              </div>
+            )}
             {reason ? (
               <p className="mt-4 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{reason}</p>
             ) : user?.role === 'admin' ? (
               <p className="mt-4 rounded-lg bg-navy-50 px-3 py-2 text-sm text-navy-800">You are logged in as an admin. Log in with a customer account to book.</p>
             ) : user ? (
-              <Link to={`/checkout/${o.id}`} className="btn-primary btn-lg mt-4 w-full"><Icon name="ticket" className="h-5 w-5" /> Book now</Link>
+              <Link to={checkoutPath} className="btn-primary btn-lg mt-4 w-full"><Icon name="ticket" className="h-5 w-5" /> Book {multiClass && chosen ? chosen.short : 'now'}</Link>
             ) : (
               <>
-                <Link to="/login" state={{ from: `/checkout/${o.id}` }} className="btn-primary btn-lg mt-4 w-full"><Icon name="lock" className="h-5 w-5" /> Log in to book</Link>
+                <Link to="/login" state={{ from: checkoutPath }} className="btn-primary btn-lg mt-4 w-full"><Icon name="lock" className="h-5 w-5" /> Log in to book</Link>
                 <p className="mt-2 text-center text-xs text-slate-500">
-                  New here? <Link to="/register" state={{ from: `/checkout/${o.id}` }} className="font-semibold text-teal-700">Create an account</Link>
+                  New here? <Link to="/register" state={{ from: checkoutPath }} className="font-semibold text-teal-700">Create an account</Link>
                 </p>
               </>
             )}

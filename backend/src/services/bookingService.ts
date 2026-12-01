@@ -2,74 +2,108 @@
  * Booking rules. Every function runs inside ONE PostgreSQL transaction, so
  * either all of its writes happen or none do.
  *
- * Overbooking protection: availability is reserved with a single conditional
- * UPDATE:
+ * Inventory lives in fare_classes (one row per travel class of an offering:
+ * Sleeper, 3A, Economy, AC Sleeper, Standard ...). Seats are reserved with a
+ * single conditional UPDATE on the chosen class:
  *
- *   UPDATE offerings SET booked_count = booked_count + $q
- *   WHERE id = $id AND booked_count + $q <= capacity AND ...
+ *   UPDATE fare_classes SET booked_count = booked_count + $q
+ *   WHERE id = $class AND booked_count + $q <= capacity
+ *     AND <offering is active and has not started>
  *   RETURNING *
  *
- * PostgreSQL locks the offering row while updating it. If two customers race
- * for the last seat, the second UPDATE waits for the first transaction, then
- * re-checks the WHERE clause against the new booked_count, matches 0 rows, and
- * we report "sold out". A CHECK constraint (booked_count <= capacity) is a
- * second safety net at the database level.
+ * PostgreSQL locks that class row while updating it. If two customers race
+ * for the last berth in a class, the second UPDATE waits for the first
+ * transaction, then re-checks the WHERE clause against the new booked_count,
+ * matches 0 rows, and we report "sold out". CHECK constraints
+ * (booked_count <= capacity on both fare_classes and offerings) are a second
+ * safety net. The offering's total booked_count moves by the same amount in
+ * the same transaction (locks are always taken class row first, then offering row).
  */
-import { and, desc, eq, gt, gte, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
 import { db, type Tx } from '../db/index.js';
-import { bookings, offerings, payments } from '../db/schema.js';
+import { bookings, fareClasses, offerings, payments } from '../db/schema.js';
 import { AppError } from '../lib/errors.js';
 import { computePrice } from '../lib/pricing.js';
 import { bookingReference, transactionReference } from '../lib/refs.js';
+import type { FareClassDto } from './fareClassService.js';
 import { findOfferingById, type OfferingDto } from './offeringQuery.js';
 
 export type SimulatedOutcome = 'success' | 'failure';
 
 export const MAX_QUANTITY = 10;
 
-function availabilityError(offering: OfferingDto, requested: number): AppError {
+const unitWord = (o: OfferingDto, n: number) => {
+  const w = o.type === 'tour' ? 'spot' : o.type === 'train' ? 'berth/seat' : 'seat';
+  return n === 1 ? w : w === 'berth/seat' ? 'berths/seats' : `${w}s`;
+};
+
+function availabilityError(offering: OfferingDto, fc: FareClassDto, requested: number): AppError {
   if (!offering.isActive || !offering.parentActive) {
     return new AppError(409, 'This offering is no longer available for booking.', 'OFFERING_INACTIVE');
   }
   if (offering.hasStarted) {
     return new AppError(409, 'This offering has already started and can no longer be booked.', 'OFFERING_STARTED');
   }
-  if (offering.remaining <= 0) {
-    return new AppError(409, `Sorry, this ${offering.type === 'tour' ? 'tour' : offering.type} is sold out.`, 'SOLD_OUT', { remaining: 0 });
+  const multi = offering.fareClasses.length > 1;
+  if (fc.remaining <= 0) {
+    const what = offering.type === 'tour' ? 'tour' : offering.type;
+    return new AppError(409, multi ? `Sorry, ${fc.label} is sold out on this ${what}.` : `Sorry, this ${what} is sold out.`, 'SOLD_OUT', { remaining: 0, fareClass: fc.code });
   }
   return new AppError(
     409,
-    `Only ${offering.remaining} ${offering.unitLabel}${offering.remaining === 1 ? '' : 's'} left, but you asked for ${requested}.`,
+    `Only ${fc.remaining} ${unitWord(offering, fc.remaining)} left${multi ? ` in ${fc.label}` : ''}, but you asked for ${requested}.`,
     'NOT_ENOUGH_AVAILABILITY',
-    { remaining: offering.remaining },
+    { remaining: fc.remaining, fareClass: fc.code },
   );
 }
 
-/** Atomically reserve `quantity` units. Returns the updated offering row or undefined if it could not be reserved. */
-async function reserve(tx: Tx, offeringId: number, quantity: number) {
+/**
+ * Pick the class the customer asked for. If the offering has only one class (e.g. a tour package)
+ * the code may be omitted.
+ */
+export function resolveFareClass(offering: OfferingDto, code: string | undefined): FareClassDto {
+  if (!code) {
+    if (offering.fareClasses.length === 1) return offering.fareClasses[0];
+    throw new AppError(400, `Please choose a class: ${offering.fareClasses.map((c) => c.label).join(', ')}.`, 'CLASS_REQUIRED');
+  }
+  const fc = offering.fareClasses.find((c) => c.code === code);
+  if (!fc) throw new AppError(400, `This ${offering.type} does not offer the class "${code}".`, 'CLASS_NOT_OFFERED');
+  return fc;
+}
+
+/** Atomically reserve `quantity` units in one class. Returns the updated class row, or undefined if it could not be reserved. */
+async function reserve(tx: Tx, offeringId: number, fareClassId: number, quantity: number) {
   const [row] = await tx
-    .update(offerings)
-    .set({ bookedCount: sql`${offerings.bookedCount} + ${quantity}` })
+    .update(fareClasses)
+    .set({ bookedCount: sql`${fareClasses.bookedCount} + ${quantity}` })
     .where(
       and(
-        eq(offerings.id, offeringId),
-        eq(offerings.isActive, true),
-        gt(offerings.startAt, sql`now()`),
-        sql`${offerings.bookedCount} + ${quantity} <= ${offerings.capacity}`,
+        eq(fareClasses.id, fareClassId),
+        eq(fareClasses.offeringId, offeringId),
+        sql`${fareClasses.bookedCount} + ${quantity} <= ${fareClasses.capacity}`,
+        sql`exists (select 1 from offerings o where o.id = ${offeringId} and o.is_active and o.start_at > now())`,
       ),
     )
     .returning();
+  if (row) {
+    await tx.update(offerings).set({ bookedCount: sql`${offerings.bookedCount} + ${quantity}` }).where(eq(offerings.id, offeringId));
+  }
   return row;
 }
 
-/** Give back `quantity` units. Never lets booked_count go negative. */
-async function release(tx: Tx, offeringId: number, quantity: number) {
+/** Give back `quantity` units of a class. Never lets a counter go negative. */
+async function release(tx: Tx, offeringId: number, fareClassId: number, quantity: number) {
   const [row] = await tx
+    .update(fareClasses)
+    .set({ bookedCount: sql`${fareClasses.bookedCount} - ${quantity}` })
+    .where(and(eq(fareClasses.id, fareClassId), gte(fareClasses.bookedCount, quantity)))
+    .returning();
+  const [off] = await tx
     .update(offerings)
     .set({ bookedCount: sql`${offerings.bookedCount} - ${quantity}` })
     .where(and(eq(offerings.id, offeringId), gte(offerings.bookedCount, quantity)))
     .returning();
-  if (!row) throw new AppError(500, 'Availability counter is inconsistent', 'INCONSISTENT');
+  if (!row || !off) throw new AppError(500, 'Availability counter is inconsistent', 'INCONSISTENT');
   return row;
 }
 
@@ -105,39 +139,41 @@ async function lockOwnedBooking(tx: Tx, bookingId: number, userId: number | null
 // Checkout
 // ---------------------------------------------------------------------------
 
-export async function checkout(userId: number, offeringId: number, quantity: number, outcome: SimulatedOutcome) {
+export async function checkout(
+  userId: number,
+  offeringId: number,
+  fareClassCode: string | undefined,
+  quantity: number,
+  outcome: SimulatedOutcome,
+) {
   return db.transaction(async (tx) => {
     const offering = await findOfferingById(offeringId, tx);
     if (!offering) throw new AppError(404, 'Offering not found', 'NOT_FOUND');
-    if (!offering.parentActive) throw availabilityError(offering, quantity);
+    const fc = resolveFareClass(offering, fareClassCode);
+    if (!offering.parentActive) throw availabilityError(offering, fc, quantity);
 
-    const price = computePrice(offering.pricePaise, quantity);
+    const price = computePrice(fc.pricePaise, quantity);
+    const base = { reference: bookingReference(), userId, offeringId, fareClassId: fc.id };
 
     if (outcome === 'failure') {
       // Check availability first so the customer gets "sold out" rather than a confusing payment failure,
       // but DO NOT reserve anything: a failed payment must never consume availability.
-      if (!offering.bookable || offering.remaining < quantity) throw availabilityError(offering, quantity);
-      const [failed] = await tx
-        .insert(bookings)
-        .values({ reference: bookingReference(), userId, offeringId, ...price, status: 'payment_failed' })
-        .returning();
-      const payment = await recordPayment(tx, failed.id, 'charge', 'failed', price.totalPaise, 'Initial booking (payment declined)');
+      if (!offering.bookable || fc.remaining < quantity) throw availabilityError(offering, fc, quantity);
+      const [failed] = await tx.insert(bookings).values({ ...base, ...price, status: 'payment_failed' }).returning();
+      const payment = await recordPayment(tx, failed.id, 'charge', 'failed', price.totalPaise, `Initial booking, ${fc.label} (payment declined)`);
       return { ok: false as const, booking: failed, payment };
     }
 
-    const reserved = await reserve(tx, offeringId, quantity);
+    const reserved = await reserve(tx, offeringId, fc.id, quantity);
     if (!reserved) {
       // Re-read the latest numbers to explain exactly why
       const latest = (await findOfferingById(offeringId, tx))!;
-      throw availabilityError(latest, quantity);
+      throw availabilityError(latest, latest.fareClasses.find((c) => c.id === fc.id)!, quantity);
     }
-    // Use the price from the locked row in case an admin changed it a moment ago
+    // Use the price from the locked class row in case an admin changed it a moment ago
     const finalPrice = computePrice(reserved.pricePaise, quantity);
-    const [booking] = await tx
-      .insert(bookings)
-      .values({ reference: bookingReference(), userId, offeringId, ...finalPrice, status: 'confirmed' })
-      .returning();
-    const payment = await recordPayment(tx, booking.id, 'charge', 'success', finalPrice.totalPaise, 'Initial booking');
+    const [booking] = await tx.insert(bookings).values({ ...base, ...finalPrice, status: 'confirmed' }).returning();
+    const payment = await recordPayment(tx, booking.id, 'charge', 'success', finalPrice.totalPaise, `Initial booking, ${fc.label}`);
     return { ok: true as const, booking, payment };
   });
 }
@@ -171,15 +207,16 @@ export async function changeQuantity(userId: number, bookingId: number, newQuant
 
     if (newQuantity > oldQuantity) {
       const extra = newQuantity - oldQuantity;
+      const fc = offering.fareClasses.find((c) => c.id === booking.fareClassId)!;
       if (outcome === 'failure') {
-        if (!offering.bookable || offering.remaining < extra) throw availabilityError(offering, extra);
+        if (!offering.bookable || fc.remaining < extra) throw availabilityError(offering, fc, extra);
         const payment = await recordPayment(tx, booking.id, 'charge', 'failed', difference, `${description} (payment declined)`);
         return { ok: false as const, booking, payment };
       }
-      const reserved = await reserve(tx, booking.offeringId, extra);
+      const reserved = await reserve(tx, booking.offeringId, booking.fareClassId, extra);
       if (!reserved) {
         const latest = (await findOfferingById(booking.offeringId, tx))!;
-        throw availabilityError(latest, extra);
+        throw availabilityError(latest, latest.fareClasses.find((c) => c.id === booking.fareClassId)!, extra);
       }
       const [updated] = await tx
         .update(bookings)
@@ -191,7 +228,7 @@ export async function changeQuantity(userId: number, bookingId: number, newQuant
     }
 
     // Decrease: release units and refund the difference
-    await release(tx, booking.offeringId, oldQuantity - newQuantity);
+    await release(tx, booking.offeringId, booking.fareClassId, oldQuantity - newQuantity);
     const [updated] = await tx
       .update(bookings)
       .set({ quantity: newQuantity, subtotalPaise: newPrice.subtotalPaise, taxPaise: newPrice.taxPaise, totalPaise: newPrice.totalPaise, updatedAt: new Date() })
@@ -233,7 +270,7 @@ export async function cancelBooking(userId: number | null, bookingId: number) {
       .returning();
     if (!cancelled) throw new AppError(409, 'This booking is already cancelled.', 'ALREADY_CANCELLED');
 
-    await release(tx, booking.offeringId, booking.quantity);
+    await release(tx, booking.offeringId, booking.fareClassId, booking.quantity);
 
     // Refund exactly what was actually paid (successful charges minus earlier refunds)
     const [{ net }] = await tx
@@ -310,6 +347,7 @@ export async function bookingsWithDetails(where: SQL | undefined) {
     const offering = offeringCache.get(b.offeringId)!;
     return {
       ...b,
+      fareClass: offering.fareClasses.find((c) => c.id === b.fareClassId) ?? null,
       displayStatus: displayStatus(b.status, offering, b.tripPhaseOverride),
       tripPhase: b.status === 'confirmed' ? tripPhase(offering, b.tripPhaseOverride) : null,
       canModify: canCustomerModify(b.status, offering, b.tripPhaseOverride),

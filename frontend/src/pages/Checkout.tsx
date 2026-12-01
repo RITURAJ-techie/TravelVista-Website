@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { ClassPicker } from '../components/ClassPicker';
 import { Icon } from '../components/Icon';
 import { OfferingImage } from '../components/OfferingImage';
 import { Alert, BackLink, ErrorState, Spinner } from '../components/ui';
 import { useApi } from '../hooks/useApi';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { formatDateTime, formatINR, typeLabel } from '../lib/format';
-import type { Booking, Offering, PriceBreakdown } from '../lib/types';
+import type { Booking, FareClass, Offering, PriceBreakdown } from '../lib/types';
 
 const MAX_QTY = 10;
 type Outcome = 'success' | 'failure';
@@ -14,6 +15,12 @@ type Result = { kind: 'success'; booking: Booking } | { kind: 'failed'; message:
 
 export default function Checkout() {
   const { offeringId } = useParams();
+  const [params, setParams] = useSearchParams();
+  const fareClass = params.get('class') ?? undefined;
+  const pickClass = (code: string) => {
+    setParams({ class: code }, { replace: true });
+    setQuantity(1);
+  };
   const [quantity, setQuantity] = useState(1);
   const [outcome, setOutcome] = useState<Outcome>('success');
   const [submitting, setSubmitting] = useState(false);
@@ -21,13 +28,17 @@ export default function Checkout() {
   const [result, setResult] = useState<Result>();
 
   // Server-calculated price breakdown (the browser never computes the amount to charge)
-  const quote = useApi<{ offering: Offering; price: PriceBreakdown; taxPercent: number }>('/bookings/quote', { offeringId: Number(offeringId), quantity });
+  const quote = useApi<{ offering: Offering; fareClass: FareClass; price: PriceBreakdown; taxPercent: number }>('/bookings/quote', {
+    offeringId: Number(offeringId),
+    fareClass,
+    quantity,
+  });
 
   const pay = async () => {
     setSubmitting(true);
     setSubmitError(undefined);
     try {
-      const r = await api<{ booking: Booking }>('/bookings', { method: 'POST', body: { offeringId: Number(offeringId), quantity, simulatePayment: outcome } });
+      const r = await api<{ booking: Booking }>('/bookings', { method: 'POST', body: { offeringId: Number(offeringId), fareClass: quote.data?.fareClass.code, quantity, simulatePayment: outcome } });
       setResult({ kind: 'success', booking: r.booking });
     } catch (e) {
       if (e instanceof ApiError && e.status === 402) {
@@ -44,6 +55,7 @@ export default function Checkout() {
 
   if (result?.kind === 'success') {
     const b = result.booking;
+    const classLabel = quote.data && quote.data.offering.fareClasses.length > 1 ? quote.data.fareClass.label : '';
     return (
       <div className="container-page max-w-xl py-12">
         <div className="card p-8 text-center">
@@ -54,7 +66,7 @@ export default function Checkout() {
             <p className="text-xs font-semibold tracking-widest text-teal-800 uppercase">Booking reference</p>
             <p className="mt-1 font-mono text-3xl font-bold tracking-wider text-navy-900" data-testid="booking-reference">{b.reference}</p>
           </div>
-          <p className="mt-4 text-sm text-slate-600">Quantity {b.quantity} · Total {formatINR(b.totalPaise)}</p>
+          <p className="mt-4 text-sm text-slate-600">{classLabel ? `${classLabel} · ` : ''}Quantity {b.quantity} · Total {formatINR(b.totalPaise)}</p>
           <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
             <Link to="/my-bookings" className="btn-primary"><Icon name="ticket" /> View my bookings</Link>
             <Link to="/" className="btn-outline">Back to home</Link>
@@ -83,8 +95,9 @@ export default function Checkout() {
 
   if (quote.loading && !quote.data) return <Spinner label="Preparing checkout…" />;
   if (quote.error && !quote.data) return <div className="container-page py-10"><ErrorState message={quote.error} onRetry={quote.reload} /></div>;
-  const { offering: o, price, taxPercent } = quote.data!;
-  const maxQty = Math.max(1, Math.min(MAX_QTY, o.remaining));
+  const { offering: o, fareClass: fc, price, taxPercent } = quote.data!;
+  const multiClass = o.fareClasses.length > 1;
+  const maxQty = Math.max(1, Math.min(MAX_QTY, fc.remaining));
   const unitWord = o.type === 'tour' ? 'Travellers' : 'Seats';
 
   return (
@@ -94,7 +107,7 @@ export default function Checkout() {
       <div className="mt-6 grid gap-6 md:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           <div className="card flex gap-4 p-4">
-            <div className="h-20 w-28 shrink-0 overflow-hidden rounded-lg"><OfferingImage offering={o} label={false} className="h-20 w-28" /></div>
+            <OfferingImage offering={o} label={false} sticker={false} className="h-20 w-28 shrink-0 rounded-lg" />
             <div>
               <p className="text-xs font-semibold text-teal-700">{typeLabel[o.type]}</p>
               <p className="font-semibold text-navy-900">{o.title}</p>
@@ -104,6 +117,14 @@ export default function Checkout() {
           </div>
 
           {!o.bookable && <Alert kind="error" title="Not available">{o.remaining <= 0 ? 'This offering is sold out.' : 'This offering can no longer be booked.'}</Alert>}
+          {o.bookable && fc.remaining <= 0 && <Alert kind="warning" title={`${fc.label} is sold out`}>Please choose another class.</Alert>}
+
+          {multiClass && (
+            <div className="card p-5">
+              <p className="label">Class</p>
+              <ClassPicker offering={o} selected={fc.code} onSelect={pickClass} />
+            </div>
+          )}
 
           <div className="card p-5">
             <label className="label" htmlFor="qty">{unitWord}</label>
@@ -119,7 +140,7 @@ export default function Checkout() {
                 onChange={(e) => setQuantity(Math.min(maxQty, Math.max(1, Number(e.target.value) || 1)))}
               />
               <button className="btn-outline btn-icon" aria-label="Increase" onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))} disabled={quantity >= maxQty}><Icon name="plus" /></button>
-              <span className="text-sm text-slate-500">{o.remaining} left · max {maxQty} per booking</span>
+              <span className="text-sm text-slate-500">{fc.remaining} left{multiClass ? ` in ${fc.short}` : ''} · max {maxQty} per booking</span>
             </div>
           </div>
 
@@ -145,12 +166,13 @@ export default function Checkout() {
         <aside className="card h-fit p-5 md:sticky md:top-20">
           <h2 className="font-semibold text-navy-900">Price breakdown</h2>
           <dl className="mt-3 space-y-2 text-sm" aria-busy={quote.loading}>
+            {multiClass && <div className="flex justify-between"><dt className="text-slate-600">Class</dt><dd className="font-medium">{fc.label}</dd></div>}
             <div className="flex justify-between"><dt className="text-slate-600">{formatINR(price.unitPricePaise)} × {price.quantity}</dt><dd>{formatINR(price.subtotalPaise)}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-600">GST ({taxPercent}%)</dt><dd>{formatINR(price.taxPaise)}</dd></div>
             <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-navy-900"><dt>Total</dt><dd data-testid="total">{formatINR(price.totalPaise)}</dd></div>
           </dl>
           {submitError && <div className="mt-4"><Alert kind="error">{submitError}</Alert></div>}
-          <button className="btn-primary btn-lg mt-5 w-full" onClick={pay} disabled={submitting || quote.loading || !o.bookable || quantity > o.remaining}>
+          <button className="btn-primary btn-lg mt-5 w-full" onClick={pay} disabled={submitting || quote.loading || !o.bookable || quantity > fc.remaining}>
             {submitting ? (
               <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Processing…</>
             ) : (

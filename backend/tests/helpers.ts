@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import request from 'supertest';
 import { sql } from 'drizzle-orm';
 import { createApp } from '../src/app.js';
+import { ensureFareClasses } from '../src/services/fareClassService.js';
 import { db } from '../src/db/index.js';
 import { destinations, offerings, tourPackages, transportRoutes, users, type TransportMode } from '../src/db/schema.js';
 
@@ -35,11 +36,15 @@ export async function createTourOffering(opts: { capacity?: number; pricePaise?:
     .insert(offerings)
     .values({ type: 'tour', tourPackageId: tour.id, startAt, endAt, pricePaise: opts.pricePaise ?? 1_000_000, capacity: opts.capacity ?? 10 })
     .returning();
+  await db.transaction((tx) => ensureFareClasses(tx, offering.id, 'tour', [{ code: 'STANDARD', pricePaise: opts.pricePaise ?? 1_000_000, capacity: opts.capacity ?? 10 }]));
   return { dest, tour, offering };
 }
 
 /** A bus/train/flight route + one dated departure, created directly in the DB. */
-export async function createRouteOffering(mode: TransportMode, opts: { capacity?: number; pricePaise?: number; from?: string } = {}) {
+export async function createRouteOffering(
+  mode: TransportMode,
+  opts: { capacity?: number; pricePaise?: number; from?: string; classes?: { code: string; pricePaise: number; capacity: number }[] } = {},
+) {
   const tag = unique();
   const [dest] = await db.insert(destinations).values({ name: `Dest ${tag}`, slug: `dest-${tag}`, state: 'Test', description: 'Test destination', imageUrl: 'https://example.com/x.jpg' }).returning();
   const [route] = await db
@@ -51,7 +56,17 @@ export async function createRouteOffering(mode: TransportMode, opts: { capacity?
     .insert(offerings)
     .values({ type: mode, routeId: route.id, startAt, endAt: new Date(startAt.getTime() + 300 * 60_000), pricePaise: opts.pricePaise ?? 100_000, capacity: opts.capacity ?? 40 })
     .returning();
+  const defaultCode = { flight: 'ECONOMY', bus: 'AC_SEATER', train: '3A' }[mode];
+  const classes = opts.classes ?? [{ code: defaultCode, pricePaise: opts.pricePaise ?? 100_000, capacity: opts.capacity ?? 40 }];
+  await db.transaction((tx) => ensureFareClasses(tx, offering.id, mode, classes));
   return { dest, route, offering };
+}
+
+export async function classRow(offeringId: number, code: string) {
+  const r = await db.execute<{ id: number; booked_count: number; capacity: number }>(
+    sql`select id, booked_count, capacity from fare_classes where offering_id = ${offeringId} and code = ${code}`,
+  );
+  return r.rows[0];
 }
 
 export async function offeringRow(id: number) {

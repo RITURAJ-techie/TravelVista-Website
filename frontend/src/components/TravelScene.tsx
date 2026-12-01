@@ -320,7 +320,7 @@ function MapPin({ x, y, label }: { x: number; y: number; label?: string }) {
 
 const LANDMARK_SCALE = 0.85;
 
-export function TravelScene({ slug, mode, label, className = '' }: { slug: string; mode: OfferingType; label?: string; className?: string }) {
+export function TravelScene({ slug, mode, label, className = '', vehicle = true }: { slug: string; mode: OfferingType; label?: string; className?: string; vehicle?: boolean }) {
   const id = useId().replace(/:/g, '');
   const pal = PALETTES[slug] ?? PALETTES.default;
   const landmark = LANDMARKS[slug] ?? { node: <CitySkyline />, top: 58 };
@@ -338,14 +338,15 @@ export function TravelScene({ slug, mode, label, className = '' }: { slug: strin
       {BACKDROPS[slug]}
       {/* Landmark scaled to 85% around its base so the pin above it never touches the card's top edge */}
       <g transform={`translate(200 150) scale(${LANDMARK_SCALE}) translate(-200 -150)`}>{landmark.node}</g>
-      {mode === 'train' && <TrainOnTrack />}
-      {mode === 'flight' && <PlaneInSky />}
-      {mode === 'bus' && (
+      {/* vehicle=false when a Train/Flight/Bus sticker is shown on top instead */}
+      {vehicle && mode === 'train' && <TrainOnTrack />}
+      {vehicle && mode === 'flight' && <PlaneInSky />}
+      {vehicle && mode === 'bus' && (
         <g transform="translate(-26 0)">
           <BusOnRoad />
         </g>
       )}
-      {mode === 'tour' && <TourTrail />}
+      {vehicle && mode === 'tour' && <TourTrail />}
       <MapPin x={200} y={150 - (150 - landmark.top) * LANDMARK_SCALE - 2} label={label} />
     </svg>
   );

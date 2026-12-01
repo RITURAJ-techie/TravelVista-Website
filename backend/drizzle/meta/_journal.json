@@ -29,6 +29,13 @@
       "when": 1796156583116,
       "tag": "0003_trip_phase_override",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796158805691,
+      "tag": "0004_fare_classes",
+      "breakpoints": true
     }
   ]
 }

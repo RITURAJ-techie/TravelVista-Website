@@ -167,7 +167,7 @@ export default function AdminBookings() {
                     </td>
                     <td className="px-4 py-3">
                       <p className="text-navy-900">{b.offering.title}</p>
-                      <p className="text-xs text-slate-500">{typeLabel[b.offering.type]} · {formatDateTime(b.offering.startAt)}</p>
+                      <p className="text-xs text-slate-500">{typeLabel[b.offering.type]}{b.fareClass && b.offering.type !== 'tour' ? ` · ${b.fareClass.label}` : ''} · {formatDateTime(b.offering.startAt)}</p>
                     </td>
                     <td className="px-4 py-3">{b.quantity}</td>
                     <td className="px-4 py-3 font-semibold">{formatINR(b.totalPaise)}</td>

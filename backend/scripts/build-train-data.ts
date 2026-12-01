@@ -42,7 +42,22 @@ const MAX_MINUTES = 26 * 60; // skip journeys longer than ~a day
 
 interface TrainProps {
   number: string; name: string; type: string; third_ac: number | boolean; chair_car: number | boolean;
-  sleeper: number | boolean; second_ac: number | boolean;
+  sleeper: number | boolean; second_ac: number | boolean; first_ac: number | boolean; first_class: number | boolean;
+}
+
+/** Classes a train runs, from the dataset's coach flags. Express/Mail trains also carry Unreserved (General) coaches. */
+function trainClasses(p: TrainProps): string[] {
+  const out: string[] = [];
+  if (!PREMIUM_TYPES.has(p.type) && p.type !== 'GR') out.push('UR');
+  if (p.sleeper) out.push('SL');
+  if (p.chair_car) out.push('CC');
+  if (p.third_ac) out.push('3A');
+  if (p.second_ac) out.push('2A');
+  const shatabdi = p.type === 'Shtb' || p.type === 'JShtb';
+  // On Shatabdis the "first" class is the Executive Chair Car, not a sleeper 1A coach
+  if (shatabdi && (p.first_ac || p.first_class)) out.push('EC');
+  if (!shatabdi && p.first_ac) out.push('1A');
+  return out.length ? out : ['UR'];
 }
 interface Stop { train_number: string; station_code: string; station_name: string; day: number | null; arrival: string; departure: string }
 
@@ -60,6 +75,9 @@ export interface TrainSeed {
   cls: string;
   farePaise: number;
   capacity: number;
+  /** All classes this train runs (UR, SL, CC, 3A, 2A, EC, 1A); `baseClass` is the one `farePaise` is for */
+  classes: string[];
+  baseClass: string;
 }
 
 async function loadDataset(dir: string) {
@@ -161,6 +179,8 @@ async function main() {
       cls: clsName,
       farePaise: estimateFarePaise(cls, km, PREMIUM_TYPES.has(p.type), p.type !== 'Exp' && p.type !== 'Mail'),
       capacity: { '3A': 64, CC: 78, SL: 72, '2S': 90 }[cls],
+      classes: trainClasses(p),
+      baseClass: cls === '2S' ? 'UR' : cls,
     });
   }
 

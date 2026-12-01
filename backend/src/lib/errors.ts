@@ -40,6 +40,11 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     });
     return;
   }
+  if (err?.name === 'MulterError') {
+    const msg = err.code === 'LIMIT_FILE_SIZE' ? 'The photo is too large (max 5 MB)' : `Upload failed: ${err.message}`;
+    res.status(400).json({ error: { code: 'BAD_UPLOAD', message: msg } });
+    return;
+  }
   if (err?.type === 'entity.parse.failed') {
     res.status(400).json({ error: { code: 'BAD_JSON', message: 'Request body is not valid JSON' } });
     return;

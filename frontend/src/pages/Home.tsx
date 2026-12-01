@@ -6,10 +6,10 @@ import { OfferingCard } from '../components/OfferingCard';
 import { EmptyState, ErrorState, SkeletonGrid, SmartImage } from '../components/ui';
 import { TravelScene } from '../components/TravelScene';
 import { useApi } from '../hooks/useApi';
+import { assetUrl } from '../lib/api';
 import { isTransport, OFFERING_TYPES, typePath, typePlural } from '../lib/format';
 import type { Destination, Offering, OfferingType } from '../lib/types';
 
-const HERO_IMAGE = 'https://images.unsplash.com/photo-1436491865332-7a61a109cc05?auto=format&fit=crop&w=1800&q=70';
 
 function SearchPanel({ destinations }: { destinations: Destination[] }) {
   const [tab, setTab] = useState<OfferingType>('flight');
@@ -116,8 +116,6 @@ export default function Home() {
   return (
     <>
       <section className="relative isolate overflow-hidden bg-navy-900">
-        {/* Background photo; if it cannot load, the navy background is shown instead */}
-        <img src={HERO_IMAGE} alt="" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-40" onError={(e) => (e.currentTarget.style.display = 'none')} />
         <div className="absolute inset-0 -z-10 bg-gradient-to-b from-navy-950/60 via-navy-900/40 to-navy-900" />
         {/* Doodles in the empty space either side of the headline */}
         <div className="pointer-events-none absolute inset-0 -z-0 hidden text-white/25 md:block" aria-hidden>
@@ -162,7 +160,7 @@ export default function Home() {
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {featured.map((d) => (
                 <Link key={d.id} to={`/destinations/${d.slug}`} className="group relative block h-72 overflow-hidden rounded-2xl shadow-sm">
-                  <SmartImage src={d.imageUrl} alt={d.name} className="h-full w-full transition duration-500 group-hover:scale-105" fallback={<TravelScene slug={d.slug} mode="tour" label={d.name} className="h-full w-full transition duration-500 group-hover:scale-105" />} />
+                  <SmartImage src={assetUrl(d.imageUrl)} alt={d.name} className="h-full w-full transition duration-500 group-hover:scale-105" fallback={<TravelScene slug={d.slug} mode="tour" label={d.name} className="h-full w-full transition duration-500 group-hover:scale-105" />} />
                   <div className="absolute inset-0 bg-gradient-to-t from-navy-950/90 via-navy-900/20 to-transparent" />
                   <div className="absolute right-0 bottom-0 left-0 p-4 text-white">
                     <p className="text-xs tracking-wide text-teal-200 uppercase">{d.state}</p>

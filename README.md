@@ -101,7 +101,7 @@ cd backend; docker compose up -d --wait; npm run dev
 cd frontend; npm run dev
 ```
 
-**After every `git pull`**, run `npm install`, `npm run db:migrate` and `npm run db:seed` in `backend/`, and `npm install` in `frontend/`. Migrations upgrade your existing database in place, and the seed only adds what is missing. Migration `0001_transport_routes` turns `flights` into `transport_routes` (your existing flights and their bookings are kept) and removes hotels along with any hotel bookings and their payments. Migration `0002` adds station names, data-source notes and tour Instagram links. Migration `0003` adds `bookings.trip_phase_override`, which lets an admin set a trip's status by hand. Trains you seeded before this version stay alongside the new dataset trains.
+**After every `git pull`**, run `npm install`, `npm run db:migrate` and `npm run db:seed` in `backend/`, and `npm install` in `frontend/`. Migrations upgrade your existing database in place, and the seed only adds what is missing. Migration `0001_transport_routes` turns `flights` into `transport_routes` (your existing flights and their bookings are kept) and removes hotels along with any hotel bookings and their payments. Migration `0002` adds station names, data-source notes and tour Instagram links. Migration `0003` adds `bookings.trip_phase_override`, which lets an admin set a trip's status by hand. Migration `0004` adds **travel classes** (`fare_classes`): every existing departure gets one class carrying its current price, seats and bookings, every booking is linked to it, and the next `db:seed` adds the other classes (Sleeper, 2A, Business, AC Sleeper …) to future departures. Trains you seeded before this version stay alongside the new dataset trains.
 
 Stop PostgreSQL with `docker compose stop` (from `backend/`). Your data is kept in the named volume `travelvista_pgdata`. To wipe everything and start again from an empty database:
 
@@ -123,6 +123,7 @@ then run `docker compose up -d --wait`, `npm run db:migrate` and `npm run db:see
 | `PORT` | `4000` | Express port |
 | `JWT_SECRET` | any long random string | Signs login tokens |
 | `CORS_ORIGIN` | `http://localhost:5173` | Allowed browser origin(s), comma separated |
+| `UPLOAD_DIR` | `uploads` | Folder for photos uploaded by admins (served at `/uploads`, ignored by git) |
 
 `frontend/.env` (optional, from `frontend/.env.example`):
 
@@ -147,7 +148,14 @@ These are local demo accounts only. Public registration **always** creates a `cu
 - 6 destinations: **Goa, Jaipur, Manali, Kerala** (featured), Agra, Varanasi
 - 8 flight routes (IndiGo, Air India…), **21 real trains** from open Indian Railways data (Shatabdi, Rajdhani, Duronto, Garib Rath, Poorva Express…, see [Train data](#train-data)), 5 bus routes (HRTC Himsuta Volvo, KSRTC Airavat…), 6 tour packages, and 121 dated offerings, all in the future relative to the day you seed
 - The *Varanasi Ghats & Ganga Aarti* tour shows an Instagram post of the Ganga Aarti (Instagram's official embed)
-- **No stock photos for travel.** Flights, trains, buses and tours use drawn scenes (`frontend/src/components/TravelScene.tsx`). Each scene shows the destination's landmark (Hawa Mahal, Taj Mahal, a Goa church, a Kerala houseboat, Hadimba temple, Varanasi ghats) with a red map pin, plus a train on a track, a plane with a dotted path, a coach on a road, or a walking trail. An admin can still give a tour a cover photo.
+- **Travel classes with their own price and seats:**
+  - Trains: Unreserved (General), Sleeper, AC Chair Car, 3A, 2A, Executive Chair Car, 1A. Each train only runs its real classes, taken from the dataset's coach flags (for example, Rajdhanis are AC only).
+  - Flights: Economy, Premium Economy, Business, First. IndiGo and Alliance Air are Economy only, Vistara adds Premium Economy and Business, and Air India has all four.
+  - Buses: Non-AC Seater, AC Seater (Chair Car), Non-AC Sleeper, AC Sleeper.
+  - Tours: one Standard package.
+
+  Customers see every class, with the ones a departure doesn't run greyed out. Class prices are derived from the base fare with typical Indian fare ratios.
+- **Real photos with a mode sticker.** Cards and detail pages show a real photo of the destination with a **Train / Flight / Bus / Tour** sticker and the route (e.g. "Delhi → Varanasi"). Varanasi uses the photo in `frontend/public/places/varanasi.jpg`. Admins upload the other destinations' photos under **Admin → Destinations → Upload photo** (JPG, PNG or WebP, max 5 MB, saved in `backend/uploads`). Until a destination has a photo, a drawn scene of its landmark with a red map pin is shown (`TravelScene.tsx`). No stock photos are used anywhere, so no unrelated pictures such as cars or vans can appear.
 - **Sold out:** IndiGo 6E-2141 Mumbai → Goa (first departure), both seats held by Rahul (`TV-DEMOSOLD`)
 - **Last spot:** the first *Royal Jaipur Explorer* departure has exactly 1 spot (good for the race-condition demo)
 - **Completed tour:** Priya travelled on a past *Goa Beaches & Old Goa Heritage* departure (`TV-DEMOPAST`), so she can leave a review
@@ -234,6 +242,8 @@ erDiagram
     transport_routes |o--o{ offerings : "departure of"
     tour_packages |o--o{ offerings : "departure of"
     tour_packages ||--o{ reviews : receives
+    offerings ||--|{ fare_classes : "sold in"
+    fare_classes ||--o{ bookings : "booked in"
     offerings ||--o{ bookings : "booked as"
     bookings ||--o{ payments : has
     bookings ||--o| reviews : "proves trip for"
@@ -290,11 +300,21 @@ erDiagram
         int booked_count "0..capacity"
         boolean is_active
     }
+    fare_classes {
+        serial id PK
+        int offering_id FK
+        varchar code "SL, 3A, 1A, UR, ECONOMY, BUSINESS, AC_SLEEPER..."
+        varchar label
+        int price_paise "> 0"
+        int capacity ">= 0"
+        int booked_count "0..capacity"
+    }
     bookings {
         serial id PK
         varchar reference UK "TV-XXXXXXXX"
         int user_id FK
         int offering_id FK
+        int fare_class_id FK "travel class booked"
         int quantity "> 0"
         int unit_price_paise "price at booking time"
         int subtotal_paise
@@ -345,7 +365,9 @@ erDiagram
 
 - `offerings_exactly_one_parent`: transport offerings have `route_id` (and no tour), tours have `tour_package_id` (and no route)
 - `offerings_route_matches_type_fk`: a **composite foreign key** `(route_id, type) → transport_routes(id, mode)`. A `train` offering can only point at a train route, even through raw SQL. (`transport_routes_mode_is_transport` stops a route's mode from being `tour`.)
-- `offerings_booked_within_capacity`: `0 <= booked_count <= capacity`, so the database refuses overbooking even if code had a bug
+- `fare_classes_booked_within_capacity` and `offerings_booked_within_capacity`: `0 <= booked_count <= capacity` for **each class** and for the departure as a whole, so the database refuses overbooking even if code had a bug
+- `fare_classes_offering_code_unique`: a class appears once per departure; `fare_classes_code_known` only allows known class codes
+- **Totals:** `offerings.capacity`, `booked_count` and `price_paise` always equal the sum of the classes' capacity, the sum of their bookings, and the cheapest class price (the "from" price). The booking service updates them in the same transaction.
 - `offerings_dates_valid` (`end_at > start_at`), positive price, non-negative capacity
 - `bookings.reference` UNIQUE; `total = subtotal + tax`; `cancelled_at` is set exactly when the status is `cancelled`
 - `reviews_one_per_user_tour`: UNIQUE `(user_id, tour_package_id)`
@@ -390,6 +412,19 @@ sequenceDiagram
 
 **Why two customers cannot both get the last spot:** the conditional `UPDATE` locks the offering row. The second transaction waits until the first one commits. PostgreSQL then re-checks the `WHERE` clause against the new `booked_count`, finds `booked_count + 1 <= capacity` is false, updates 0 rows, and that customer gets "sold out". The CHECK constraint is a second safety net.
 
+### Travel classes
+
+Inventory is **per class**. Checkout sends `{ offeringId, fareClass: "SL", quantity }` (the class can be left out only when a departure has a single class, such as a tour). The atomic reservation runs on the class row:
+
+```sql
+UPDATE fare_classes SET booked_count = booked_count + $q
+WHERE id = $class AND booked_count + $q <= capacity
+  AND EXISTS (SELECT 1 FROM offerings o WHERE o.id = $offering AND o.is_active AND o.start_at > now())
+RETURNING *;
+```
+
+If a row comes back, `offerings.booked_count` is increased by the same amount in the same transaction. Locks are always taken class row first, then offering row, so concurrent bookings can't deadlock. 1A can sell out while Sleeper is still open: the customer sees "Sorry, AC First Class is sold out on this train." Quantity changes and cancellations work on the booking's own class.
+
 ### Change quantity (`PATCH /api/bookings/:id`)
 
 1. `SELECT … FOR UPDATE` locks the booking, then the server verifies the **caller owns it** (otherwise **403**).
@@ -406,7 +441,7 @@ sequenceDiagram
 
 ### Admin rules
 
-- Capacity updates use `UPDATE … WHERE booked_count <= $newCapacity`, so a capacity below what is already booked is rejected with **409**.
+- Capacity is edited **per class** (`PATCH /api/admin/fare-classes/:id`) with `UPDATE … WHERE booked_count <= $newCapacity`, so a capacity below what is already booked is rejected with **409**. Admins can add a class to an existing departure, and create departures with any set of classes.
 - Price changes only affect **new** bookings, because each booking stores `unit_price_paise`.
 - Dates cannot be changed once someone has booked. Deactivating hides an offering from customers but keeps every booking and payment.
 
@@ -436,8 +471,9 @@ Base URL: `http://localhost:4000/api`. Errors are returned as `{ "error": { "cod
 | GET | `/offerings?type=flight|train|bus|tour&destination=&from=&to=&minPrice=&maxPrice=&departureCity=&q=` | public | Browse upcoming offerings (prices in ₹ for filters, dates `YYYY-MM-DD`) |
 | GET | `/offerings/:id` | public | Offering detail (+ reviews and average rating for tours) |
 | GET | `/departure-cities?mode=flight\|train\|bus` | public | Departure cities for the "From" filter |
-| GET | `/bookings/quote?offeringId=&quantity=` | customer | Server-calculated price breakdown |
-| POST | `/bookings` | customer | Checkout `{ offeringId, quantity, simulatePayment: "success" \| "failure" }` → 201 / 402 / 409 |
+| GET | `/offerings?…&fareClass=1A` | public | Only departures that run a class (e.g. 1A, BUSINESS, AC_SLEEPER) |
+| GET | `/bookings/quote?offeringId=&fareClass=&quantity=` | customer | Server-calculated price breakdown for a class |
+| POST | `/bookings` | customer | Checkout `{ offeringId, fareClass, quantity, simulatePayment: "success" \| "failure" }` → 201 / 402 / 409 |
 | GET | `/bookings` | customer | My bookings with offering details and payments |
 | GET | `/bookings/payments` | customer | My payment history |
 | GET | `/bookings/:id` | owner | One booking (403 for other customers) |
@@ -452,6 +488,10 @@ Base URL: `http://localhost:4000/api`. Errors are returned as `{ "error": { "cod
 | GET / POST / PATCH | `/admin/offerings[/:id]` | admin | Dated offerings: price, capacity, dates, activate / deactivate |
 | GET | `/admin/bookings?status=&phase=upcoming\|in_progress\|completed&type=&q=&from=&to=` | admin | Filter all bookings (phase = trip dates of confirmed bookings) |
 | POST | `/admin/bookings/:id/cancel` | admin | Cancel an upcoming booking for the customer (same transaction rules, full refund) |
+| POST | `/admin/offerings` | admin | Create a departure with `classes: [{ code, pricePaise, capacity }]` |
+| PATCH | `/admin/fare-classes/:id` | admin | Change one class's price / capacity |
+| POST | `/admin/offerings/:id/classes` | admin | Add a class to a departure |
+| POST | `/admin/destinations/:id/photo`, `/admin/tours/:id/photo` | admin | Upload a photo (multipart field `photo`, JPG/PNG/WebP, max 5 MB) |
 | PATCH | `/admin/bookings/:id/phase` | admin | `{ phase: "upcoming" \| "completed" \| "auto" }`: set a confirmed trip's status by hand, or follow the dates again |
 | POST | `/admin/users` | admin | Create another admin `{ name, email, password }` |
 | PATCH | `/admin/users/:id/role` | admin | Make a user an admin or a customer (you can't demote yourself or the last admin) |
@@ -518,6 +558,23 @@ LEFT JOIN payments p ON p.booking_id = b.id
 WHERE b.reference = 'TV-DEMOSOLD'
 ORDER BY p.id;
 
+-- Seats left per travel class on one departure
+SELECT fc.code, fc.label, fc.price_paise / 100.0 AS price_inr, fc.capacity, fc.booked_count,
+       fc.capacity - fc.booked_count AS remaining
+FROM fare_classes fc
+WHERE fc.offering_id = 1
+ORDER BY fc.price_paise;
+
+-- A booking with its class
+SELECT b.reference, fc.label AS class, b.quantity, b.unit_price_paise, b.total_paise
+FROM bookings b JOIN fare_classes fc ON fc.id = b.fare_class_id
+ORDER BY b.id DESC LIMIT 5;
+
+-- Offering totals must equal the sum of its classes (expect 0 rows)
+SELECT o.id FROM offerings o
+WHERE o.capacity <> (SELECT COALESCE(SUM(capacity), 0) FROM fare_classes WHERE offering_id = o.id)
+   OR o.booked_count <> (SELECT COALESCE(SUM(booked_count), 0) FROM fare_classes WHERE offering_id = o.id);
+
 -- Consistency check: booked_count must equal confirmed quantities (expect 0 rows)
 SELECT o.id, o.booked_count,
        COALESCE(SUM(b.quantity) FILTER (WHERE b.status = 'confirmed'), 0) AS confirmed_qty
@@ -544,15 +601,16 @@ UPDATE offerings SET booked_count = capacity + 1 WHERE id = 1;
 
 1. **Show the schema.** Open `backend/src/db/schema.ts` and the ER diagram above. In psql, run `\dt` and `\d bookings` and point out the foreign keys and CHECK constraints.
 2. **Browse without logging in.** Open <http://localhost:5173>. Show the featured destinations and the Flights / Trains / Buses / Tours tabs, then **Trains** and **Buses** filtered by departure city *Delhi*, and **Flights** from *Mumbai*. Open *IndiGo 6E-2141*: the first departure shows **Sold out**.
-3. **Book.** Open **Tours → Kerala Backwaters & Munnar** → **Log in to book** → `priya@travelvista.local` / `Customer@123`. Choose 2 travellers and show the server-calculated price breakdown with 5% GST.
-4. **Failed payment.** Select **Payment fails** → Pay. The "Payment failed" screen appears and availability is unchanged.
-5. **Successful payment.** Click **Try again** → Pay. Note the booking reference, e.g. `TV-7K3QH9PX`.
-6. **Find it in the database.** In psql, run the "booking by reference" query with your reference. You should see one `confirmed` booking, one successful `charge` payment, and `booked_count` increased by 2. You can also see this in Drizzle Studio (offerings, bookings, payments).
-7. **Change the quantity.** In **My bookings**, choose **Change quantity → 3**. Re-run the query: there is a second `charge` for the difference and `booked_count` went up by 1.
-8. **Cancel.** Click **Cancel booking**. Re-run the query: the status is `cancelled`, `cancelled_at` is set, there is **one** `refund` row for the full net amount, and `booked_count` is back to its original value. Clicking cancel again (or calling the API again) returns "already cancelled" and nothing changes.
-9. **Review.** On the completed `TV-DEMOPAST` booking, click **Rate & review**. A second review of the same tour is rejected.
-10. **Admin.** Log out and log in as `admin@travelvista.local` / `Admin@123`. Show the dashboard totals (net revenue = charges − refunds, matching the SQL query). Click the **Upcoming / Completed / Cancelled** tiles, or the status chips on **Bookings**, to filter. In the **Trip status** column, flip a booking between **Upcoming** and **Completed**; the ↺ button sets it back to the travel dates. **Cancel** cancels an upcoming booking for the customer with a full refund. Under **Users & admins**, use **Add admin** or **Make admin**; every admin has their own avatar menu at the top right. Then filter bookings by your reference, try lowering 6E-2141's capacity to 1 in **Offerings** (rejected: 2 already booked), deactivate an offering, and read the enquiry from the Contact page.
-11. **Run the automated proof:** `npm test` in `backend/`. It runs 22 tests, including 8 customers racing for 1 spot (exactly 1 wins) and 3 simultaneous cancels (exactly 1 refund).
+3. **Travel classes.** Open **Trains**, filter From *Delhi* to *Varanasi*, and open a train. The class list shows UR / SL / 3A / 2A / 1A with their own prices and seats; classes the train doesn't run are greyed out. Pick **Sleeper → Book SL** and switch to **1A** at checkout to watch the price change. In psql, the "Seats left per travel class" query shows the per-class rows.
+4. **Book.** Open **Tours → Kerala Backwaters & Munnar** → **Log in to book** → `priya@travelvista.local` / `Customer@123`. Choose 2 travellers and show the server-calculated price breakdown with 5% GST.
+5. **Failed payment.** Select **Payment fails** → Pay. The "Payment failed" screen appears and availability is unchanged.
+6. **Successful payment.** Click **Try again** → Pay. Note the booking reference, e.g. `TV-7K3QH9PX`.
+7. **Find it in the database.** In psql, run the "booking by reference" query with your reference. You should see one `confirmed` booking, one successful `charge` payment, and `booked_count` increased by 2. You can also see this in Drizzle Studio (offerings, bookings, payments).
+8. **Change the quantity.** In **My bookings**, choose **Change quantity → 3**. Re-run the query: there is a second `charge` for the difference and `booked_count` went up by 1.
+9. **Cancel.** Click **Cancel booking**. Re-run the query: the status is `cancelled`, `cancelled_at` is set, there is **one** `refund` row for the full net amount, and `booked_count` is back to its original value. Clicking cancel again (or calling the API again) returns "already cancelled" and nothing changes.
+10. **Review.** On the completed `TV-DEMOPAST` booking, click **Rate & review**. A second review of the same tour is rejected.
+11. **Admin.** Log out and log in as `admin@travelvista.local` / `Admin@123`. Show the dashboard totals (net revenue = charges − refunds, matching the SQL query). Click the **Upcoming / Completed / Cancelled** tiles, or the status chips on **Bookings**, to filter. In the **Trip status** column, flip a booking between **Upcoming** and **Completed**; the ↺ button sets it back to the travel dates. **Cancel** cancels an upcoming booking for the customer with a full refund. Under **Users & admins**, use **Add admin** or **Make admin**; every admin has their own avatar menu at the top right. Then filter bookings by your reference, open **Offerings → Classes** on 6E-2141 and try lowering Economy's capacity to 1 (rejected: 2 already booked), upload a real photo for a destination under **Destinations → Upload photo**, deactivate an offering, and read the enquiry from the Contact page.
+12. **Run the automated proof:** `npm test` in `backend/`. It runs 27 tests, including 8 customers racing for 1 spot (exactly 1 wins) and 3 simultaneous cancels (exactly 1 refund).
 
 ---
 
@@ -563,10 +621,13 @@ Checked in a clean Linux container with Node 22, Docker and PostgreSQL 16 (`post
 | Check | Result |
 |---|---|
 | Fresh database: `docker compose down -v` → `up` → `db:migrate` → `db:seed` | ✅ 9 tables, 6 destinations, 34 routes (8 flight, 21 train, 5 bus), 121 offerings, 2 demo bookings |
-| Upgrading an existing database (migrations `0001`–`0003`) | ✅ flights kept as flight routes, hotel stays and their bookings/payments removed; resulting schema identical to a fresh build |
+| Upgrading an existing database (migrations `0001`–`0004`) | ✅ flights kept as flight routes, hotel stays and their bookings/payments removed; resulting schema identical to a fresh build |
 | Seed re-run | ✅ same counts, no duplicates, bookings kept |
 | `npm run typecheck` (backend), `npm run build` (frontend) | ✅ |
-| `npm test` (22 integration tests on real PostgreSQL) | ✅ all pass |
+| `npm test` (27 integration tests on real PostgreSQL) | ✅ all pass |
+| Travel classes: per-class price and seats, class sells out while others stay open, class required / not offered, race for the last 1A berth, cancel restores that class, admin class editing | ✅ test + browser |
+| Migration `0004` on a database with existing bookings: every booking linked to a class, class totals equal offering totals | ✅ psql |
+| Admin photo upload (saved, served at `/uploads`, non-images and customers rejected) | ✅ test + browser |
 | Admin Upcoming ⇄ Completed override (filters, counts, customer lock, review), reset to dates | ✅ test + browser |
 | Adding admins, promoting / demoting, no self-demotion, customers blocked | ✅ test + browser |
 | Avatar account menu (customer and admin) including log out; works on mobile | ✅ browser |
@@ -600,6 +661,7 @@ Checked in a clean Linux container with Node 22, Docker and PostgreSQL 16 (`post
    - Build command: `npm ci && npm run build`
    - Start command: `npm run db:migrate && npm start` (keep devDependencies installed, because Drizzle Kit runs the migrations)
    - Environment variables: `DATABASE_URL`, a strong random `JWT_SECRET`, `CORS_ORIGIN=https://your-frontend-domain`, and `PORT` if the host requires it
+   - Admin photo uploads are stored on the API server's disk (`UPLOAD_DIR`). Give the service a persistent disk or volume, otherwise the photos disappear on redeploy.
    - Do **not** run `db:seed` in production, because the demo accounts have public passwords. Create a real admin directly in the database.
 3. **Frontend:** deploy `frontend/` as a static site (Netlify, Vercel, Cloudflare Pages, Render static…).
    - Build command: `npm ci && npm run build`, publish directory: `dist`

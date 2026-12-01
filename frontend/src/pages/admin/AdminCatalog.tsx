@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Icon } from '../../components/Icon';
+import { PhotoUpload } from '../../components/PhotoUpload';
 import { Alert, EmptyState, ErrorState, PageHeader, Spinner } from '../../components/ui';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
@@ -22,7 +23,7 @@ const routeFields = (mode: OfferingType): Field[] => [
 const tourFields: Field[] = [
   { name: 'title', label: 'Title', required: true, full: true },
   { name: 'durationDays', label: 'Duration (days)', type: 'number', required: true },
-  { name: 'imageUrl', label: 'Cover photo URL (optional)', type: 'url', help: 'Leave empty to show the drawn landmark scene' },
+  { name: 'imageUrl', label: 'Cover photo URL (optional)', help: 'Or use “Cover photo” in the list to upload one. Empty = destination photo.' },
   { name: 'inclusions', label: 'Inclusions', full: true },
   { name: 'instagramUrl', label: 'Instagram post or reel (optional)', type: 'url', full: true, help: 'A public post shown on the tour page with Instagram’s embed, e.g. https://www.instagram.com/p/DW6-ClwkllI/' },
   { name: 'description', label: 'Description', type: 'textarea', required: true },
@@ -97,7 +98,14 @@ export default function AdminCatalog() {
                 <td className="px-4 py-3"><p className="font-medium">{title}</p><p className="text-xs text-slate-500">{sub}</p></td>
                 <td className="px-4 py-3">{i.destinationName}</td>
                 <td className="px-4 py-3"><ActiveBadge active={i.isActive} /></td>
-                <td className="px-4 py-3 text-right"><button className="btn-outline btn-sm" onClick={() => { setEditing(i); setFlash(undefined); }}><Icon name="edit" className="h-3.5 w-3.5" /> Edit</button></td>
+                <td className="px-4 py-3 text-right">
+                  <div className="flex justify-end gap-2">
+                    {isTour && (
+                      <PhotoUpload path={`/admin/tours/${i.id}/photo`} label="Cover photo" onUploaded={(msg, ok) => { setFlash(ok ? `${describe(i)[0]}: ${msg}` : msg); reload(); }} />
+                    )}
+                    <button className="btn-outline btn-sm" onClick={() => { setEditing(i); setFlash(undefined); }}><Icon name="edit" className="h-3.5 w-3.5" /> Edit</button>
+                  </div>
+                </td>
               </tr>
             );
           })}

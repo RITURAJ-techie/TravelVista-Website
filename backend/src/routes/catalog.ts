@@ -53,6 +53,7 @@ const OfferingFilters = z.object({
   minPrice: z.coerce.number().nonnegative().optional(), // rupees
   maxPrice: z.coerce.number().nonnegative().optional(), // rupees
   departureCity: z.string().max(100).optional(),
+  fareClass: z.string().trim().toUpperCase().max(20).optional(), // only offerings that run this class (e.g. 1A, BUSINESS, AC_SLEEPER)
   q: z.string().max(100).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
@@ -71,6 +72,7 @@ catalogRouter.get('/offerings', async (req, res) => {
   if (f.to) conditions.push(lte(offerings.startAt, istEndOfDay(f.to)));
   if (f.minPrice !== undefined) conditions.push(gte(offerings.pricePaise, rupeesToPaise(f.minPrice)));
   if (f.maxPrice !== undefined) conditions.push(lte(offerings.pricePaise, rupeesToPaise(f.maxPrice)));
+  if (f.fareClass) conditions.push(sql`exists (select 1 from fare_classes fc where fc.offering_id = ${offerings.id} and fc.code = ${f.fareClass})`);
   if (f.departureCity) conditions.push(ilike(transportRoutes.departureCity, f.departureCity));
   if (f.q) {
     const like = `%${f.q}%`;

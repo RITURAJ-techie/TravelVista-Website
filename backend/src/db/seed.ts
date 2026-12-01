@@ -13,10 +13,11 @@ import { readFileSync } from 'node:fs';
 import { and, count, eq, isNull, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { db, pool, type Tx } from './index.js';
-import { bookings, destinations, offerings, payments, tourPackages, transportRoutes, users, type TransportMode } from './schema.js';
+import { bookings, destinations, fareClasses, offerings, payments, tourPackages, transportRoutes, users, type TransportMode } from './schema.js';
+import { derivePricePaise, fareClassDef, type Mode } from '../lib/fareClasses.js';
+import { ensureFareClasses } from '../services/fareClassService.js';
 import { computePrice } from '../lib/pricing.js';
 
-const img = (id: string, w = 1200) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=70`;
 
 /** A date N days from today at a given IST clock time */
 function day(offset: number, time = '10:00'): Date {
@@ -30,7 +31,7 @@ const rupees = (r: number) => r * 100;
 /** Real trains extracted from the DataMeet Indian Railways dataset by `npm run data:trains`. */
 const TRAIN_DATA = JSON.parse(readFileSync(new URL('./data/trains.json', import.meta.url), 'utf8')) as {
   source: string;
-  trains: { number: string; name: string; from: string; fromStation: string; to: string; slug: string; departure: string; minutes: number; cls: string; farePaise: number; capacity: number }[];
+  trains: { number: string; name: string; from: string; fromStation: string; to: string; slug: string; departure: string; minutes: number; cls: string; farePaise: number; capacity: number; classes: string[]; baseClass: string }[];
 };
 const TRAIN_SOURCE_NOTE = 'Timetable: DataMeet Indian Railways open data (CC0, c. 2016). Fare is an estimate.';
 const GANGA_AARTI_INSTAGRAM = 'https://www.instagram.com/p/DW6-ClwkllI/';
@@ -42,17 +43,17 @@ const DEMO_USERS = [
 ];
 
 const DESTINATIONS = [
-  { slug: 'goa', name: 'Goa', state: 'Goa', featured: true, imageUrl: img('photo-1512343879784-a960bf40e7f2'),
+  { slug: 'goa', name: 'Goa', state: 'Goa', featured: true, imageUrl: '',
     description: 'Golden beaches, Portuguese-era churches, spice plantations and lively night markets on India\'s west coast.' },
-  { slug: 'jaipur', name: 'Jaipur', state: 'Rajasthan', featured: true, imageUrl: img('photo-1477587458883-47145ed94245'),
+  { slug: 'jaipur', name: 'Jaipur', state: 'Rajasthan', featured: true, imageUrl: '',
     description: 'The Pink City: Amber Fort, Hawa Mahal, colourful bazaars and royal Rajput heritage.' },
-  { slug: 'manali', name: 'Manali', state: 'Himachal Pradesh', featured: true, imageUrl: img('photo-1626621341517-bbf3d9990a23'),
+  { slug: 'manali', name: 'Manali', state: 'Himachal Pradesh', featured: true, imageUrl: '',
     description: 'Snow-capped Himalayan peaks, pine forests, Solang Valley adventures and the road to Rohtang Pass.' },
-  { slug: 'kerala', name: 'Kerala', state: 'Kerala', featured: true, imageUrl: img('photo-1602216056096-3b40cc0c9944'),
+  { slug: 'kerala', name: 'Kerala', state: 'Kerala', featured: true, imageUrl: '',
     description: 'Houseboats on the Alleppey backwaters, Munnar tea gardens and Ayurvedic retreats.' },
-  { slug: 'agra', name: 'Agra', state: 'Uttar Pradesh', featured: false, imageUrl: img('photo-1564507592333-c60657eea523'),
+  { slug: 'agra', name: 'Agra', state: 'Uttar Pradesh', featured: false, imageUrl: '',
     description: 'Home of the Taj Mahal, Agra Fort and Mughal gardens along the Yamuna.' },
-  { slug: 'varanasi', name: 'Varanasi', state: 'Uttar Pradesh', featured: false, imageUrl: img('photo-1561361513-2d000a50f0dc'),
+  { slug: 'varanasi', name: 'Varanasi', state: 'Uttar Pradesh', featured: false, imageUrl: '/places/varanasi.jpg',
     description: 'One of the world\'s oldest living cities: ghats, the evening Ganga aarti and narrow lanes full of history.' },
 ];
 
@@ -70,24 +71,49 @@ interface RouteSeed {
   point?: string; // departure airport / bus terminal
   times: string[]; // IST departure time for each of the 3 dated departures
   capacity: number;
+  /** class the seeded price/capacity is for */
+  baseClass: string;
+}
+
+/** Which classes each operator / route sells (shown to customers; other classes appear as "not available"). */
+const FLIGHT_CLASSES: Record<string, string[]> = {
+  IndiGo: ['ECONOMY'], // IndiGo is an all-economy airline
+  'Alliance Air': ['ECONOMY'],
+  Vistara: ['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS'],
+  'Air India': ['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS', 'FIRST'],
+};
+const BUS_CLASSES: Record<string, string[]> = {
+  'HRTC-201': ['AC_SEATER', 'AC_SLEEPER', 'SEATER'],
+  'PT-512': ['AC_SLEEPER', 'SLEEPER', 'AC_SEATER'],
+  'RSRTC-77': ['AC_SEATER', 'SEATER', 'AC_SLEEPER'],
+  'KSRTC-AIR5': ['AC_SEATER', 'AC_SLEEPER', 'SLEEPER', 'SEATER'],
+  'UPSRTC-19': ['AC_SEATER', 'SEATER'],
+};
+// Trains seeded by earlier versions of this project (not in the dataset extract)
+const LEGACY_TRAIN_CLASSES: Record<string, string[]> = { '12049': ['CC', 'EC'], '10111': ['UR', 'SL', '3A', '2A'], '22436': ['CC', 'EC'] };
+
+function classesForRoute(mode: Mode, number: string, operator: string): string[] {
+  if (mode === 'flight') return FLIGHT_CLASSES[operator] ?? ['ECONOMY'];
+  if (mode === 'bus') return BUS_CLASSES[number] ?? ['AC_SEATER'];
+  return TRAIN_DATA.trains.find((t) => t.number === number)?.classes ?? LEGACY_TRAIN_CLASSES[number] ?? [];
 }
 
 const ROUTES: RouteSeed[] = [
   // ---- flights
-  { mode: 'flight', number: '6E-2141', operator: 'IndiGo', cls: 'Economy', from: 'Mumbai', point: 'Mumbai Airport (BOM)', to: 'Goa', slug: 'goa', minutes: 70, price: 3899, times: ['06:15', '11:40', '18:05'], capacity: 40 },
-  { mode: 'flight', number: 'AI-883', operator: 'Air India', cls: 'Economy', from: 'Delhi', point: 'Delhi Airport (DEL)', to: 'Goa', slug: 'goa', minutes: 150, price: 6499, times: ['07:10', '13:25', '19:45'], capacity: 40 },
-  { mode: 'flight', number: 'UK-829', operator: 'Vistara', cls: 'Economy', from: 'Bengaluru', point: 'Bengaluru Airport (BLR)', to: 'Goa', slug: 'goa', minutes: 75, price: 4299, times: ['08:00', '12:30', '17:20'], capacity: 40 },
-  { mode: 'flight', number: '6E-2312', operator: 'IndiGo', cls: 'Economy', from: 'Delhi', point: 'Delhi Airport (DEL)', to: 'Jaipur', slug: 'jaipur', minutes: 60, price: 2999, times: ['06:40', '14:10', '20:30'], capacity: 40 },
-  { mode: 'flight', number: 'AI-612', operator: 'Air India', cls: 'Economy', from: 'Mumbai', point: 'Mumbai Airport (BOM)', to: 'Jaipur', slug: 'jaipur', minutes: 105, price: 4599, times: ['09:15', '15:00', '21:10'], capacity: 40 },
-  { mode: 'flight', number: '9I-801', operator: 'Alliance Air', cls: 'Economy', from: 'Delhi', point: 'Delhi Airport (DEL)', to: 'Kullu (Manali)', slug: 'manali', minutes: 85, price: 7899, times: ['06:50', '10:30', '07:05'], capacity: 40 },
-  { mode: 'flight', number: '6E-6411', operator: 'IndiGo', cls: 'Economy', from: 'Bengaluru', point: 'Bengaluru Airport (BLR)', to: 'Kochi', slug: 'kerala', minutes: 80, price: 3499, times: ['07:30', '13:45', '19:15'], capacity: 40 },
-  { mode: 'flight', number: 'AI-933', operator: 'Air India', cls: 'Economy', from: 'Delhi', point: 'Delhi Airport (DEL)', to: 'Varanasi', slug: 'varanasi', minutes: 90, price: 4199, times: ['08:20', '12:55', '18:40'], capacity: 40 },
+  { mode: 'flight', number: '6E-2141', operator: 'IndiGo', cls: 'Economy', from: 'Mumbai', point: 'Mumbai Airport (BOM)', to: 'Goa', slug: 'goa', minutes: 70, price: 3899, times: ['06:15', '11:40', '18:05'], capacity: 40, baseClass: 'ECONOMY' },
+  { mode: 'flight', number: 'AI-883', operator: 'Air India', cls: 'Economy', from: 'Delhi', point: 'Delhi Airport (DEL)', to: 'Goa', slug: 'goa', minutes: 150, price: 6499, times: ['07:10', '13:25', '19:45'], capacity: 40, baseClass: 'ECONOMY' },
+  { mode: 'flight', number: 'UK-829', operator: 'Vistara', cls: 'Economy', from: 'Bengaluru', point: 'Bengaluru Airport (BLR)', to: 'Goa', slug: 'goa', minutes: 75, price: 4299, times: ['08:00', '12:30', '17:20'], capacity: 40, baseClass: 'ECONOMY' },
+  { mode: 'flight', number: '6E-2312', operator: 'IndiGo', cls: 'Economy', from: 'Delhi', point: 'Delhi Airport (DEL)', to: 'Jaipur', slug: 'jaipur', minutes: 60, price: 2999, times: ['06:40', '14:10', '20:30'], capacity: 40, baseClass: 'ECONOMY' },
+  { mode: 'flight', number: 'AI-612', operator: 'Air India', cls: 'Economy', from: 'Mumbai', point: 'Mumbai Airport (BOM)', to: 'Jaipur', slug: 'jaipur', minutes: 105, price: 4599, times: ['09:15', '15:00', '21:10'], capacity: 40, baseClass: 'ECONOMY' },
+  { mode: 'flight', number: '9I-801', operator: 'Alliance Air', cls: 'Economy', from: 'Delhi', point: 'Delhi Airport (DEL)', to: 'Kullu (Manali)', slug: 'manali', minutes: 85, price: 7899, times: ['06:50', '10:30', '07:05'], capacity: 40, baseClass: 'ECONOMY' },
+  { mode: 'flight', number: '6E-6411', operator: 'IndiGo', cls: 'Economy', from: 'Bengaluru', point: 'Bengaluru Airport (BLR)', to: 'Kochi', slug: 'kerala', minutes: 80, price: 3499, times: ['07:30', '13:45', '19:15'], capacity: 40, baseClass: 'ECONOMY' },
+  { mode: 'flight', number: 'AI-933', operator: 'Air India', cls: 'Economy', from: 'Delhi', point: 'Delhi Airport (DEL)', to: 'Varanasi', slug: 'varanasi', minutes: 90, price: 4199, times: ['08:20', '12:55', '18:40'], capacity: 40, baseClass: 'ECONOMY' },
   // ---- buses
-  { mode: 'bus', number: 'HRTC-201', operator: 'HRTC', name: 'Himsuta Volvo', cls: 'Volvo AC Semi-Sleeper', from: 'Delhi', point: 'Delhi ISBT Kashmere Gate', to: 'Manali', slug: 'manali', minutes: 780, price: 1650, times: ['18:30', '19:30', '18:30'], capacity: 36 },
-  { mode: 'bus', number: 'PT-512', operator: 'Paulo Travels', cls: 'Volvo AC Sleeper', from: 'Mumbai', point: 'Mumbai Sion Circle', to: 'Panaji (Goa)', slug: 'goa', minutes: 660, price: 1399, times: ['19:00', '20:15', '19:00'], capacity: 30 },
-  { mode: 'bus', number: 'RSRTC-77', operator: 'RSRTC', name: 'Pink City Volvo', cls: 'Volvo AC Seater', from: 'Delhi', point: 'Delhi Bikaner House', to: 'Jaipur', slug: 'jaipur', minutes: 330, price: 799, times: ['07:00', '13:00', '22:30'], capacity: 44 },
-  { mode: 'bus', number: 'KSRTC-AIR5', operator: 'KSRTC', name: 'Airavat Club Class', cls: 'Scania AC Multi-axle', from: 'Bengaluru', point: 'Bengaluru Shantinagar TTMC', to: 'Kochi', slug: 'kerala', minutes: 600, price: 1249, times: ['20:30', '21:45', '20:30'], capacity: 44 },
-  { mode: 'bus', number: 'UPSRTC-19', operator: 'UPSRTC', name: 'Janrath AC', cls: 'AC Seater', from: 'Delhi', point: 'Delhi ISBT Anand Vihar', to: 'Agra', slug: 'agra', minutes: 240, price: 549, times: ['06:30', '09:30', '16:00'], capacity: 40 },
+  { mode: 'bus', number: 'HRTC-201', operator: 'HRTC', name: 'Himsuta Volvo', cls: 'Volvo AC Semi-Sleeper', from: 'Delhi', point: 'Delhi ISBT Kashmere Gate', to: 'Manali', slug: 'manali', minutes: 780, price: 1650, times: ['18:30', '19:30', '18:30'], capacity: 36, baseClass: 'AC_SEATER' },
+  { mode: 'bus', number: 'PT-512', operator: 'Paulo Travels', cls: 'Volvo AC Sleeper', from: 'Mumbai', point: 'Mumbai Sion Circle', to: 'Panaji (Goa)', slug: 'goa', minutes: 660, price: 1399, times: ['19:00', '20:15', '19:00'], capacity: 30, baseClass: 'AC_SLEEPER' },
+  { mode: 'bus', number: 'RSRTC-77', operator: 'RSRTC', name: 'Pink City Volvo', cls: 'Volvo AC Seater', from: 'Delhi', point: 'Delhi Bikaner House', to: 'Jaipur', slug: 'jaipur', minutes: 330, price: 799, times: ['07:00', '13:00', '22:30'], capacity: 44, baseClass: 'AC_SEATER' },
+  { mode: 'bus', number: 'KSRTC-AIR5', operator: 'KSRTC', name: 'Airavat Club Class', cls: 'Scania AC Multi-axle', from: 'Bengaluru', point: 'Bengaluru Shantinagar TTMC', to: 'Kochi', slug: 'kerala', minutes: 600, price: 1249, times: ['20:30', '21:45', '20:30'], capacity: 44, baseClass: 'AC_SEATER' },
+  { mode: 'bus', number: 'UPSRTC-19', operator: 'UPSRTC', name: 'Janrath AC', cls: 'AC Seater', from: 'Delhi', point: 'Delhi ISBT Anand Vihar', to: 'Agra', slug: 'agra', minutes: 240, price: 549, times: ['06:30', '09:30', '16:00'], capacity: 40, baseClass: 'AC_SEATER' },
 ];
 // [title, destinationSlug, days, description, inclusions, imageId, pricePerPersonRupees]
 const TOURS: [string, string, number, string, string, string, number][] = [
@@ -126,15 +152,27 @@ async function hasOfferings(tx: Tx, column: AnyPgColumn, id: number) {
   return n > 0;
 }
 
-/** Seed a booking + its successful charge, and bump the offering's booked_count to match. */
-async function seedBooking(tx: Tx, reference: string, userId: number, offeringId: number, unitPricePaise: number, quantity: number) {
+/** Insert an offering together with its first ("base") travel class, which carries the price and capacity. */
+async function newOffering(tx: Tx, values: typeof offerings.$inferInsert, baseCode: string) {
+  const [o] = await tx.insert(offerings).values(values).returning();
+  const mode = values.type as Mode;
+  const [fc] = await tx
+    .insert(fareClasses)
+    .values({ offeringId: o.id, code: baseCode, label: fareClassDef(mode, baseCode)!.label, pricePaise: values.pricePaise, capacity: values.capacity })
+    .returning();
+  return { offering: o, baseClass: fc };
+}
+
+/** Seed a booking + its successful charge, and bump the class and offering booked counts to match. */
+async function seedBooking(tx: Tx, reference: string, userId: number, offeringId: number, fareClassId: number, unitPricePaise: number, quantity: number) {
   const price = computePrice(unitPricePaise, quantity);
   const [b] = await tx
     .insert(bookings)
-    .values({ reference, userId, offeringId, ...price, status: 'confirmed' })
+    .values({ reference, userId, offeringId, fareClassId, ...price, status: 'confirmed' })
     .onConflictDoNothing()
     .returning();
   if (!b) return;
+  await tx.update(fareClasses).set({ bookedCount: sql`${fareClasses.bookedCount} + ${quantity}` }).where(eq(fareClasses.id, fareClassId));
   await tx.update(offerings).set({ bookedCount: sql`${offerings.bookedCount} + ${quantity}` }).where(eq(offerings.id, offeringId));
   await tx.insert(payments).values({
     bookingId: b.id, type: 'charge', status: 'success', amountPaise: price.totalPaise,
@@ -168,12 +206,12 @@ async function main() {
       for (const [i, offset] of [5, 12, 26].entries()) {
         const startAt = day(offset, r.times[i]);
         const isSoldOutDemo = r.number === '6E-2141' && i === 0;
-        const [o] = await tx.insert(offerings).values({
+        const { offering: o, baseClass } = await newOffering(tx, {
           type: r.mode, routeId: route.id, startAt, endAt: new Date(startAt.getTime() + r.minutes * 60_000),
           pricePaise: rupees(r.price + i * Math.round(r.price * 0.08)), capacity: isSoldOutDemo ? 2 : r.capacity,
-        }).returning();
-        // SOLD-OUT demo: Rahul holds both seats on the first Mumbai -> Goa flight
-        if (isSoldOutDemo) await seedBooking(tx, 'TV-DEMOSOLD', demo.rahul.id, o.id, o.pricePaise, 2);
+        }, r.baseClass);
+        // SOLD-OUT demo: Rahul holds both seats on the first Mumbai -> Goa flight (IndiGo sells Economy only)
+        if (isSoldOutDemo) await seedBooking(tx, 'TV-DEMOSOLD', demo.rahul.id, o.id, baseClass.id, o.pricePaise, 2);
       }
     });
   }
@@ -196,10 +234,10 @@ async function main() {
       if (await hasOfferings(tx, offerings.routeId, route.id)) return;
       for (const offset of [5, 12, 26]) {
         const startAt = day(offset, t.departure);
-        await tx.insert(offerings).values({
+        await newOffering(tx, {
           type: 'train', routeId: route.id, startAt, endAt: new Date(startAt.getTime() + t.minutes * 60_000),
-          pricePaise: t.farePaise, capacity: t.capacity,
-        });
+          pricePaise: t.farePaise, capacity: fareClassDef('train', t.baseClass)!.capacity,
+        }, t.baseClass);
       }
     });
   }
@@ -213,20 +251,52 @@ async function main() {
       for (const offset of [10, 24, 45]) {
         // "Last spot" demo: the first Jaipur departure has exactly ONE spot (use it to demo concurrent checkout)
         const capacity = slug === 'jaipur' && offset === 10 ? 1 : 15;
-        await tx.insert(offerings).values({
+        await newOffering(tx, {
           type: 'tour', tourPackageId: tour.id, startAt: day(offset, '08:00'), endAt: day(offset + days - 1, '18:00'),
           pricePaise: rupees(price), capacity,
-        });
+        }, 'STANDARD');
       }
       // A COMPLETED past departure of the Goa tour that Priya travelled on, so she can leave a review
       if (slug === 'goa') {
-        const [past] = await tx.insert(offerings).values({
+        const { offering: past, baseClass } = await newOffering(tx, {
           type: 'tour', tourPackageId: tour.id, startAt: day(-20, '08:00'), endAt: day(-20 + days - 1, '18:00'),
           pricePaise: rupees(price - 1000), capacity: 15,
-        }).returning();
-        await seedBooking(tx, 'TV-DEMOPAST', demo.priya.id, past.id, past.pricePaise, 2);
+        }, 'STANDARD');
+        await seedBooking(tx, 'TV-DEMOPAST', demo.priya.id, past.id, baseClass.id, past.pricePaise, 2);
       }
     });
+  }
+
+  // ---- Travel classes: give every FUTURE flight/train/bus departure all the classes its route runs.
+  // Prices are derived from the departure's base class with typical fare ratios. Idempotent; never touches past trips.
+  const futureTransport = await db
+    .select({ id: offerings.id, type: offerings.type, number: transportRoutes.serviceNumber, operator: transportRoutes.operator })
+    .from(offerings)
+    .innerJoin(transportRoutes, eq(transportRoutes.id, offerings.routeId))
+    .where(sql`${offerings.startAt} > now()`);
+  for (const o of futureTransport) {
+    const mode = o.type as Mode;
+    const codes = classesForRoute(mode, o.number, o.operator);
+    await db.transaction(async (tx) => {
+      const existing = await tx.select().from(fareClasses).where(eq(fareClasses.offeringId, o.id)).orderBy(fareClasses.id);
+      const base = existing[0];
+      if (!base) return;
+      const missing = codes.filter((c) => !existing.some((e) => e.code === c));
+      await ensureFareClasses(tx, o.id, mode, missing.map((code) => ({
+        code,
+        pricePaise: derivePricePaise(mode, base.code, base.pricePaise, code),
+        capacity: fareClassDef(mode, code)!.capacity,
+      })));
+    });
+  }
+
+  // Destination photos: no unverified stock photos. Varanasi uses the photo bundled in frontend/public/places;
+  // the others show a drawn landmark scene until an admin uploads a real photo (Admin > Destinations).
+  for (const d of DESTINATIONS) {
+    await db
+      .update(destinations)
+      .set({ imageUrl: d.imageUrl })
+      .where(and(eq(destinations.slug, d.slug), sql`${destinations.imageUrl} like 'https://images.unsplash.com/%'`));
   }
 
   // Tours now use drawn landmark scenes. Clear the stock photos that older seeds set (admin-chosen photos are kept).
