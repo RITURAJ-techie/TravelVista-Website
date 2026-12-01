@@ -37,6 +37,8 @@ export const bookingStatus = pgEnum('booking_status', ['confirmed', 'cancelled',
 export const paymentType = pgEnum('payment_type', ['charge', 'refund']);
 export const paymentStatus = pgEnum('payment_status', ['success', 'failed']);
 export const enquiryStatus = pgEnum('enquiry_status', ['new', 'read']);
+/** Admin override of the trip phase that is normally worked out from the travel dates */
+export const tripPhaseOverride = pgEnum('trip_phase_override', ['upcoming', 'completed']);
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
@@ -181,6 +183,8 @@ export const bookings = pgTable(
     taxPaise: integer('tax_paise').notNull(),
     totalPaise: integer('total_paise').notNull(),
     status: bookingStatus('status').notNull(),
+    // NULL = follow the travel dates (Upcoming -> In progress -> Completed). Set by an admin to force a phase.
+    tripPhaseOverride: tripPhaseOverride('trip_phase_override'),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),

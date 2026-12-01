@@ -75,8 +75,9 @@ export function EmptyState({ title, message, action }: { title: string; message?
 }
 
 /** Image with a branded gradient fallback (offline demo / broken URL still looks intentional). */
-export function SmartImage({ src, alt, className = '' }: { src: string; alt: string; className?: string }) {
+export function SmartImage({ src, alt, className = '', fallback }: { src: string; alt: string; className?: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState(false);
+  if ((failed || !src) && fallback) return <>{fallback}</>;
   if (failed || !src) {
     return (
       <div className={`relative flex items-end overflow-hidden bg-gradient-to-br from-navy-800 via-navy-600 to-teal-500 ${className}`} role="img" aria-label={alt}>
@@ -114,7 +115,7 @@ const statusStyles: Record<string, string> = {
   'Payment failed': 'bg-amber-50 text-amber-800 ring-amber-200',
 };
 export function StatusBadge({ status }: { status: string }) {
-  return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${statusStyles[status] ?? 'bg-slate-100 text-slate-700 ring-slate-200'}`}>{status}</span>;
+  return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap ring-1 ${statusStyles[status] ?? 'bg-slate-100 text-slate-700 ring-slate-200'}`}>{status}</span>;
 }
 
 export function Stars({ value, className = '' }: { value: number; className?: string }) {

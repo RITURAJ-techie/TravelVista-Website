@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { EmptyState, ErrorState, PageHeader, SkeletonGrid, SmartImage } from '../components/ui';
+import { TravelScene } from '../components/TravelScene';
 import { useApi } from '../hooks/useApi';
 import type { Destination } from '../lib/types';
 
@@ -18,7 +19,7 @@ export default function Destinations() {
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {data.destinations.map((d) => (
             <Link key={d.id} to={`/destinations/${d.slug}`} className="card group overflow-hidden transition hover:shadow-md">
-              <SmartImage src={d.imageUrl} alt={d.name} className="h-48 w-full" />
+              <SmartImage src={d.imageUrl} alt={d.name} className="h-48 w-full" fallback={<TravelScene slug={d.slug} mode="tour" label={d.name} className="h-48 w-full" />} />
               <div className="p-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-lg font-semibold text-navy-900 group-hover:text-teal-700">{d.name}</h2>

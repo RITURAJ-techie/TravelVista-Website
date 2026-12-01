@@ -2,7 +2,8 @@ import { Link } from 'react-router-dom';
 import { formatDate, formatDuration, formatINR, formatTime, typeLabel } from '../lib/format';
 import type { Offering } from '../lib/types';
 import { Icon } from './Icon';
-import { AvailabilityBadge, SmartImage } from './ui';
+import { OfferingImage } from './OfferingImage';
+import { AvailabilityBadge } from './ui';
 
 export function OfferingCard({ offering: o }: { offering: Offering }) {
   const priceNote = o.type === 'tour' ? 'per person' : 'per seat';
@@ -12,7 +13,7 @@ export function OfferingCard({ offering: o }: { offering: Offering }) {
       className="card group flex flex-col overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-navy-900/10 focus-visible:outline-2 focus-visible:outline-teal-600"
     >
       <div className="relative overflow-hidden">
-        <SmartImage src={o.imageUrl} alt={o.title} className="h-40 w-full transition duration-500 group-hover:scale-105" />
+        <OfferingImage offering={o} label={false} className="h-40 w-full transition duration-500 group-hover:scale-105" />
         <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-navy-900/85 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur">
           <Icon name={o.type} className="h-3.5 w-3.5" /> {typeLabel[o.type]}
         </span>

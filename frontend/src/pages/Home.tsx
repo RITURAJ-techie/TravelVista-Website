@@ -4,6 +4,7 @@ import { Birds, Cloud, Compass, HotAirBalloon, Mountains, PalmTree, PaperPlane, 
 import { Icon } from '../components/Icon';
 import { OfferingCard } from '../components/OfferingCard';
 import { EmptyState, ErrorState, SkeletonGrid, SmartImage } from '../components/ui';
+import { TravelScene } from '../components/TravelScene';
 import { useApi } from '../hooks/useApi';
 import { isTransport, OFFERING_TYPES, typePath, typePlural } from '../lib/format';
 import type { Destination, Offering, OfferingType } from '../lib/types';
@@ -161,7 +162,7 @@ export default function Home() {
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {featured.map((d) => (
                 <Link key={d.id} to={`/destinations/${d.slug}`} className="group relative block h-72 overflow-hidden rounded-2xl shadow-sm">
-                  <SmartImage src={d.imageUrl} alt={d.name} className="h-full w-full transition duration-500 group-hover:scale-105" />
+                  <SmartImage src={d.imageUrl} alt={d.name} className="h-full w-full transition duration-500 group-hover:scale-105" fallback={<TravelScene slug={d.slug} mode="tour" label={d.name} className="h-full w-full transition duration-500 group-hover:scale-105" />} />
                   <div className="absolute inset-0 bg-gradient-to-t from-navy-950/90 via-navy-900/20 to-transparent" />
                   <div className="absolute right-0 bottom-0 left-0 p-4 text-white">
                     <p className="text-xs tracking-wide text-teal-200 uppercase">{d.state}</p>

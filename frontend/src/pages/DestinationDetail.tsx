@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { OfferingCard } from '../components/OfferingCard';
 import { BackLink, EmptyState, ErrorState, SkeletonGrid, SmartImage, Spinner } from '../components/ui';
+import { TravelScene } from '../components/TravelScene';
 import { useApi } from '../hooks/useApi';
 import { OFFERING_TYPES, typePlural } from '../lib/format';
 import { Icon } from '../components/Icon';
@@ -18,7 +19,7 @@ export default function DestinationDetail() {
   return (
     <>
       <div className="relative h-64 sm:h-80">
-        <SmartImage src={d.imageUrl} alt={d.name} className="h-full w-full" />
+        <SmartImage src={d.imageUrl} alt={d.name} className="h-full w-full" fallback={<TravelScene slug={d.slug} mode="tour" label={d.name} className="h-full w-full" />} />
         <div className="absolute inset-0 bg-gradient-to-t from-navy-950/90 to-transparent" />
         <div className="container-page absolute right-0 bottom-0 left-0 pb-6 text-white">
           <p className="text-sm text-teal-200">{d.state}, {d.country}</p>

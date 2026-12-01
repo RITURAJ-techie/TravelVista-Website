@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { EmptyState, ErrorState, PageHeader, Spinner, StatusBadge } from '../../components/ui';
 import { Icon } from '../../components/Icon';
+import { EmptyState, ErrorState, Spinner, StatusBadge } from '../../components/ui';
+import { Avatar } from '../../components/UserMenu';
+import { useAuth } from '../../context/AuthContext';
 import { useApi } from '../../hooks/useApi';
 import { formatDateTime, formatINR } from '../../lib/format';
 import type { Booking } from '../../lib/types';
@@ -17,90 +19,113 @@ interface Stats {
   newEnquiries: number;
 }
 
-function Stat({ label, value, note, accent = false }: { label: string; value: string | number; note?: string; accent?: boolean }) {
-  return (
-    <div className={`rounded-xl p-5 ${accent ? 'bg-gradient-to-br from-navy-800 to-navy-950 text-white shadow-lg shadow-navy-900/20' : 'card'}`}>
-      <p className={`text-xs font-semibold tracking-wide uppercase ${accent ? 'text-teal-300' : 'text-slate-500'}`}>{label}</p>
-      <p className={`mt-1 text-2xl font-bold ${accent ? '' : 'text-navy-900'}`}>{value}</p>
-      {note && <p className={`mt-1 text-xs ${accent ? 'text-slate-300' : 'text-slate-500'}`}>{note}</p>}
-    </div>
-  );
-}
+const card = 'card p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg';
 
-/** A clickable status tile that opens the Bookings page filtered to that status. */
-function StatusTile({ show, label, value, tone }: { show: string; label: string; value: number; tone: string }) {
+function Kpi({ icon, label, value, hint, to }: { icon: Parameters<typeof Icon>[0]['name']; label: string; value: string | number; hint?: string; to: string }) {
   return (
-    <Link
-      to={`/admin/bookings?show=${show}`}
-      className={`group card flex items-center justify-between gap-3 border-l-4 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg ${tone}`}
-    >
-      <div>
-        <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">{label}</p>
-        <p className="mt-0.5 text-2xl font-bold text-navy-900">{value}</p>
-      </div>
-      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition group-hover:bg-teal-600 group-hover:text-white">
-        <Icon name="arrow-right" className="h-4 w-4" />
+    <Link to={to} className={`${card} group flex items-center gap-4`}>
+      <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-50 text-teal-700 transition group-hover:bg-teal-600 group-hover:text-white">
+        <Icon name={icon} className="h-5 w-5" />
       </span>
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-slate-500">{label}</p>
+        <p className="text-xl font-bold text-navy-900">{value}</p>
+        {hint && <p className="truncate text-xs text-slate-400">{hint}</p>}
+      </div>
     </Link>
   );
 }
 
+const TILES = [
+  { show: 'upcoming', label: 'Upcoming', key: 'upcoming', dot: 'bg-teal-500' },
+  { show: 'in_progress', label: 'In progress', key: 'inProgress', dot: 'bg-navy-500' },
+  { show: 'completed', label: 'Completed', key: 'completed', dot: 'bg-slate-400' },
+  { show: 'cancelled', label: 'Cancelled', key: 'cancelled', dot: 'bg-red-500' },
+  { show: 'payment_failed', label: 'Payment failed', key: 'paymentFailed', dot: 'bg-amber-500' },
+] as const;
+
 export default function AdminDashboard() {
+  const { user } = useAuth();
   const { data, error, loading, reload } = useApi<Stats>('/admin/stats');
   const [show, setShow] = useState<(typeof STATUS_CHIPS)[number]['key']>('all');
   const recent = useApi<{ bookings: Booking[] }>('/admin/bookings', STATUS_CHIPS.find((c) => c.key === show)!.query);
   if (loading) return <Spinner />;
   if (error || !data) return <ErrorState message={error ?? 'Failed'} onRetry={reload} />;
   const b = data.bookings;
+
   return (
-    <>
-      <PageHeader title="Dashboard" subtitle="Live figures from the PostgreSQL database." />
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-navy-900">Hello, {user?.name.split(' ')[0]}</h1>
+          <p className="text-sm text-slate-500">Here’s what’s happening on TravelVista.</p>
+        </div>
+        {data.newEnquiries > 0 && (
+          <Link to="/admin/enquiries" className="btn-outline btn-sm">
+            <Icon name="mail" className="h-3.5 w-3.5" /> {data.newEnquiries} new enquir{data.newEnquiries === 1 ? 'y' : 'ies'}
+          </Link>
+        )}
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat accent label="Net simulated revenue" value={formatINR(data.netRevenuePaise)} note={`${formatINR(data.chargesPaise)} charges − ${formatINR(data.refundsPaise)} refunds`} />
-        <Stat label="Confirmed bookings" value={b.confirmed} note={`${b.total} booking records in total`} />
-        <Stat label="Customers" value={data.customers} />
-        <Stat label="Upcoming active offerings" value={data.activeOfferings} />
+        <Link to="/admin/bookings" className="group rounded-xl bg-gradient-to-br from-navy-800 to-navy-950 p-5 text-white shadow-lg shadow-navy-900/20 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl">
+          <p className="text-xs font-medium text-teal-300">Net revenue (simulated)</p>
+          <p className="mt-1 text-2xl font-bold">{formatINR(data.netRevenuePaise)}</p>
+          <p className="mt-1 truncate text-xs text-slate-400">{formatINR(data.chargesPaise)} in · {formatINR(data.refundsPaise)} refunded</p>
+        </Link>
+        <Kpi icon="ticket" label="Confirmed bookings" value={b.confirmed} hint={`${b.total} total`} to="/admin/bookings" />
+        <Kpi icon="users" label="Customers" value={data.customers} to="/admin/users" />
+        <Kpi icon="calendar" label="Live offerings" value={data.activeOfferings} to="/admin/offerings" />
       </div>
 
-      <h2 className="mt-8 mb-3 text-lg font-semibold text-navy-900">Bookings by status <span className="text-sm font-normal text-slate-500">— click to open</span></h2>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        <StatusTile show="upcoming" label="Upcoming" value={b.upcoming} tone="border-l-teal-500" />
-        <StatusTile show="in_progress" label="In progress" value={b.inProgress} tone="border-l-navy-500" />
-        <StatusTile show="completed" label="Completed" value={b.completed} tone="border-l-slate-400" />
-        <StatusTile show="cancelled" label="Cancelled" value={b.cancelled} tone="border-l-red-500" />
-        <StatusTile show="payment_failed" label="Payment failed" value={b.paymentFailed} tone="border-l-amber-500" />
-      </div>
-      <Link to="/admin/enquiries" className="card mt-3 flex items-center justify-between px-4 py-3 text-sm transition hover:shadow-md">
-        <span><b>{data.newEnquiries}</b> new enquir{data.newEnquiries === 1 ? 'y' : 'ies'} {data.newEnquiries ? 'waiting to be read' : '— all caught up'}</span>
-        <Icon name="arrow-right" />
-      </Link>
+      <section>
+        <h2 className="mb-3 text-sm font-semibold tracking-wide text-slate-500 uppercase">Trips</h2>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {TILES.map((t) => (
+            <Link key={t.show} to={`/admin/bookings?show=${t.show}`} className={`${card} group p-4`}>
+              <p className="flex items-center gap-2 text-xs font-medium text-slate-500">
+                <span className={`h-2 w-2 rounded-full ${t.dot}`} /> {t.label}
+              </p>
+              <p className="mt-1 flex items-end justify-between text-2xl font-bold text-navy-900">
+                {b[t.key]}
+                <Icon name="arrow-right" className="mb-1 h-4 w-4 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-teal-600" />
+              </p>
+            </Link>
+          ))}
+        </div>
+      </section>
 
-      <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-navy-900">Latest bookings</h2>
-        <Link to={`/admin/bookings${show === 'all' ? '' : `?show=${show}`}`} className="btn-outline btn-sm">View all <Icon name="arrow-right" className="h-3.5 w-3.5" /></Link>
-      </div>
-      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filter latest bookings">
-        {STATUS_CHIPS.map((c) => (
-          <button key={c.key} className="chip" aria-pressed={show === c.key} onClick={() => setShow(c.key)}>{c.label}</button>
-        ))}
-      </div>
-      <div className="card mt-3 divide-y divide-slate-100">
-        {recent.loading && !recent.data ? <Spinner /> : recent.data?.bookings.length === 0 ? (
-          <EmptyState title="No bookings with this status" />
-        ) : recent.data?.bookings.slice(0, 6).map((b) => (
-          <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-            <div>
-              <p className="font-mono font-semibold">{b.reference}</p>
-              <p className="text-slate-600">{b.customer?.name} · {b.offering.title}</p>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="text-slate-500">{formatDateTime(b.createdAt)}</span>
-              <b>{formatINR(b.totalPaise)}</b>
-              <StatusBadge status={b.displayStatus} />
-            </div>
+      <section>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">Latest bookings</h2>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter latest bookings">
+            {STATUS_CHIPS.map((c) => (
+              <button key={c.key} className="chip px-3 py-1 text-xs" aria-pressed={show === c.key} onClick={() => setShow(c.key)}>{c.label}</button>
+            ))}
           </div>
-        ))}
-      </div>
-    </>
+        </div>
+        <div className="card divide-y divide-slate-100 overflow-hidden">
+          {recent.loading && !recent.data ? <Spinner /> : recent.data?.bookings.length === 0 ? (
+            <EmptyState title="Nothing here yet" />
+          ) : (
+            recent.data?.bookings.slice(0, 6).map((bk) => (
+              <Link key={bk.id} to={`/admin/bookings?q=${bk.reference}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm transition hover:bg-slate-50">
+                <div className="flex min-w-0 items-center gap-3">
+                  <Avatar name={bk.customer?.name ?? '?'} size="sm" />
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-navy-900">{bk.customer?.name} <span className="font-mono text-xs text-slate-400">{bk.reference}</span></p>
+                    <p className="truncate text-xs text-slate-500">{bk.offering.title} · {formatDateTime(bk.createdAt)}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <b>{formatINR(bk.totalPaise)}</b>
+                  <StatusBadge status={bk.displayStatus} />
+                </div>
+              </Link>
+            ))
+          )}
+        </div>
+      </section>
+    </div>
   );
 }

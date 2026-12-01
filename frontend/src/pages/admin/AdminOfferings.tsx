@@ -133,7 +133,7 @@ export default function AdminOfferings() {
 
   return (
     <>
-      <PageHeader title="Offerings & availability" subtitle="Dated flight, train, bus and tour departures. Prices and capacity live here.">
+      <PageHeader title="Offerings">
         {!creating && <button className="btn-primary" onClick={() => setCreating(true)}><Icon name="plus" /> New offering</button>}
       </PageHeader>
       {creating && <CreateOffering onDone={done} />}

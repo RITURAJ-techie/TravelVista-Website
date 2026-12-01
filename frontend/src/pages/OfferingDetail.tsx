@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { InstagramEmbed } from '../components/InstagramEmbed';
-import { AvailabilityBadge, BackLink, ErrorState, SmartImage, Spinner, Stars } from '../components/ui';
+import { OfferingImage } from '../components/OfferingImage';
+import { AvailabilityBadge, BackLink, ErrorState, Spinner, Stars } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
 import { formatDate, formatDateTime, formatDuration, formatINR, formatTime, typeLabel, typePath, unitNoun } from '../lib/format';
@@ -38,7 +39,7 @@ export default function OfferingDetail() {
       <BackLink to={back}>Back to {o.type === 'tour' ? 'tours' : o.type === 'bus' ? 'buses' : `${o.type}s`}</BackLink>
       <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
         <article>
-          <SmartImage src={o.imageUrl} alt={o.title} className="h-64 w-full rounded-2xl sm:h-80" />
+          <div className="overflow-hidden rounded-2xl shadow-sm"><OfferingImage offering={o} className="aspect-[2/1] h-auto w-full" /></div>
           <div className="mt-6">
             <p className="text-sm font-semibold text-teal-700">{typeLabel[o.type]} · {o.destination.name}, {o.destination.state}</p>
             <h1 className="mt-1 text-3xl font-bold text-navy-900">{o.title}</h1>

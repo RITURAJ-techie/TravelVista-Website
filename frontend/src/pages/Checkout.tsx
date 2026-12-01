@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
-import { Alert, BackLink, ErrorState, SmartImage, Spinner } from '../components/ui';
+import { OfferingImage } from '../components/OfferingImage';
+import { Alert, BackLink, ErrorState, Spinner } from '../components/ui';
 import { useApi } from '../hooks/useApi';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { formatDateTime, formatINR, typeLabel } from '../lib/format';
@@ -93,7 +94,7 @@ export default function Checkout() {
       <div className="mt-6 grid gap-6 md:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           <div className="card flex gap-4 p-4">
-            <SmartImage src={o.imageUrl} alt={o.title} className="h-20 w-24 shrink-0 rounded-lg" />
+            <div className="h-20 w-28 shrink-0 overflow-hidden rounded-lg"><OfferingImage offering={o} label={false} className="h-20 w-28" /></div>
             <div>
               <p className="text-xs font-semibold text-teal-700">{typeLabel[o.type]}</p>
               <p className="font-semibold text-navy-900">{o.title}</p>

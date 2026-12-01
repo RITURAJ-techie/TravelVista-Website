@@ -156,6 +156,9 @@ export async function changeQuantity(userId: number, bookingId: number, newQuant
     if (offering.hasStarted) {
       throw new AppError(409, 'This trip has already started, so the booking can no longer be changed.', 'OFFERING_STARTED');
     }
+    if (booking.tripPhaseOverride === 'completed') {
+      throw new AppError(409, 'This trip is marked as completed, so the booking can no longer be changed.', 'TRIP_COMPLETED');
+    }
     const oldQuantity = booking.quantity;
     if (newQuantity === oldQuantity) {
       throw new AppError(400, `The booking already has quantity ${oldQuantity}.`, 'NO_CHANGE');
@@ -218,6 +221,9 @@ export async function cancelBooking(userId: number | null, bookingId: number) {
     if (offering.hasStarted) {
       throw new AppError(409, 'This trip has already started, so it can no longer be cancelled.', 'OFFERING_STARTED');
     }
+    if (booking.tripPhaseOverride === 'completed') {
+      throw new AppError(409, 'This trip is marked as completed, so it can no longer be cancelled.', 'TRIP_COMPLETED');
+    }
 
     // Conditional update = second guard against double cancellation
     const [cancelled] = await tx
@@ -246,12 +252,48 @@ export async function cancelBooking(userId: number | null, bookingId: number) {
 // ---------------------------------------------------------------------------
 
 /** Display status shown to the customer, derived from stored status + dates. */
-export function displayStatus(status: string, offering: OfferingDto) {
+type PhaseOverride = 'upcoming' | 'completed' | null;
+
+/**
+ * Trip phase of a confirmed booking. Normally worked out from the travel dates;
+ * an admin can override it to 'upcoming' or 'completed' (bookings.trip_phase_override).
+ */
+export function tripPhase(offering: OfferingDto, override: PhaseOverride): 'upcoming' | 'in_progress' | 'completed' {
+  if (override) return override;
+  if (offering.hasEnded) return 'completed';
+  if (offering.hasStarted) return 'in_progress';
+  return 'upcoming';
+}
+
+/** Display status shown to customers and admins. */
+export function displayStatus(status: string, offering: OfferingDto, override: PhaseOverride = null) {
   if (status === 'cancelled') return 'Cancelled';
   if (status === 'payment_failed') return 'Payment failed';
-  if (offering.hasEnded) return 'Completed';
-  if (offering.hasStarted) return 'In progress';
-  return 'Upcoming';
+  return { upcoming: 'Upcoming', in_progress: 'In progress', completed: 'Completed' }[tripPhase(offering, override)];
+}
+
+/** Customers may change or cancel only confirmed trips that have not started and are not marked completed. */
+export const canCustomerModify = (status: string, offering: OfferingDto, override: PhaseOverride) =>
+  status === 'confirmed' && !offering.hasStarted && override !== 'completed';
+
+/** SQL version of tripPhase for filters and counts (b = bookings, o = offerings). */
+export const phaseSql = {
+  upcoming: sql`(${bookings.tripPhaseOverride} = 'upcoming' or (${bookings.tripPhaseOverride} is null and o.start_at > now()))`,
+  in_progress: sql`(${bookings.tripPhaseOverride} is null and o.start_at <= now() and o.end_at > now())`,
+  completed: sql`(${bookings.tripPhaseOverride} = 'completed' or (${bookings.tripPhaseOverride} is null and o.end_at <= now()))`,
+};
+
+/** Admin: force a confirmed booking's phase, or 'auto' to follow the travel dates again. */
+export async function setTripPhase(bookingId: number, phase: 'upcoming' | 'completed' | 'auto') {
+  const [row] = await db.select().from(bookings).where(eq(bookings.id, bookingId));
+  if (!row) throw new AppError(404, 'Booking not found', 'NOT_FOUND');
+  if (row.status !== 'confirmed') throw new AppError(409, 'Only confirmed bookings have a trip status to change', 'INVALID_STATE');
+  const [updated] = await db
+    .update(bookings)
+    .set({ tripPhaseOverride: phase === 'auto' ? null : phase, updatedAt: new Date() })
+    .where(eq(bookings.id, bookingId))
+    .returning();
+  return updated;
 }
 
 export async function bookingsWithDetails(where: SQL | undefined) {
@@ -268,8 +310,9 @@ export async function bookingsWithDetails(where: SQL | undefined) {
     const offering = offeringCache.get(b.offeringId)!;
     return {
       ...b,
-      displayStatus: displayStatus(b.status, offering),
-      canModify: b.status === 'confirmed' && !offering.hasStarted,
+      displayStatus: displayStatus(b.status, offering, b.tripPhaseOverride),
+      tripPhase: b.status === 'confirmed' ? tripPhase(offering, b.tripPhaseOverride) : null,
+      canModify: canCustomerModify(b.status, offering, b.tripPhaseOverride),
       offering,
       payments: pays.filter((p) => p.bookingId === b.id),
     };

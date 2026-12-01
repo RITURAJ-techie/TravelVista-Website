@@ -1,13 +1,14 @@
 /** Admin-only management API. Every route requires an admin JWT. */
 import { Router } from 'express';
 import { and, asc, count, desc, eq, gte, ilike, lte, or, sql, type SQL } from 'drizzle-orm';
+import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { db } from '../db/index.js';
 import { bookings, destinations, enquiries, offerings, payments, tourPackages, TRANSPORT_MODES, transportRoutes, users } from '../db/schema.js';
 import { AppError } from '../lib/errors.js';
-import { dateOnly, idParam, istEndOfDay, istStartOfDay, patchSchema } from '../lib/validation.js';
+import { dateOnly, email, idParam, istEndOfDay, istStartOfDay, patchSchema } from '../lib/validation.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
-import { bookingsWithDetails, cancelBooking } from '../services/bookingService.js';
+import { bookingsWithDetails, cancelBooking, phaseSql, setTripPhase } from '../services/bookingService.js';
 import { findOfferingById, findOfferings, offeringDestinationId } from '../services/offeringQuery.js';
 
 export const adminRouter = Router();
@@ -32,12 +33,12 @@ adminRouter.get('/stats', async (_req, res) => {
   const [{ newEnquiries }] = await db.select({ newEnquiries: count() }).from(enquiries).where(eq(enquiries.status, 'new'));
   const [phases] = await db
     .select({
-      upcoming: sql<number>`count(*) filter (where ${offerings.startAt} > now())::int`,
-      inProgress: sql<number>`count(*) filter (where ${offerings.startAt} <= now() and ${offerings.endAt} > now())::int`,
-      completed: sql<number>`count(*) filter (where ${offerings.endAt} <= now())::int`,
+      upcoming: sql<number>`count(*) filter (where ${phaseSql.upcoming})::int`,
+      inProgress: sql<number>`count(*) filter (where ${phaseSql.in_progress})::int`,
+      completed: sql<number>`count(*) filter (where ${phaseSql.completed})::int`,
     })
     .from(bookings)
-    .innerJoin(offerings, eq(offerings.id, bookings.offeringId))
+    .innerJoin(sql`offerings o`, sql`o.id = ${bookings.offeringId}`)
     .where(eq(bookings.status, 'confirmed'));
   res.json({
     bookings: {
@@ -110,7 +111,8 @@ const TourSchema = z.object({
   description: z.string().trim().min(10).max(3000),
   durationDays: z.coerce.number().int().min(1).max(60),
   inclusions: z.string().trim().max(2000).default(''),
-  imageUrl: url,
+  // Optional cover photo. Empty = the site shows a drawn scene of the destination's landmark.
+  imageUrl: url.or(z.literal('')).default(''),
   instagramUrl: z
     .string()
     .trim()
@@ -256,13 +258,9 @@ adminRouter.get('/bookings', async (req, res) => {
   if (f.status) conditions.push(eq(bookings.status, f.status));
   if (f.type) conditions.push(sql`${bookings.offeringId} in (select id from offerings where type = ${f.type})`);
   if (f.phase) {
+    // Same rule as the UI: an admin override wins, otherwise the travel dates decide
     conditions.push(eq(bookings.status, 'confirmed'));
-    const when = {
-      upcoming: sql`o.start_at > now()`,
-      in_progress: sql`o.start_at <= now() and o.end_at > now()`,
-      completed: sql`o.end_at <= now()`,
-    }[f.phase];
-    conditions.push(sql`${bookings.offeringId} in (select o.id from offerings o where ${when})`);
+    conditions.push(sql`exists (select 1 from offerings o where o.id = ${bookings.offeringId} and ${phaseSql[f.phase]})`);
   }
   if (f.from) conditions.push(gte(bookings.createdAt, istStartOfDay(f.from)));
   if (f.to) conditions.push(lte(bookings.createdAt, istEndOfDay(f.to)));
@@ -288,6 +286,15 @@ adminRouter.post('/bookings/:id/cancel', async (req, res) => {
   res.json(await cancelBooking(null, id));
 });
 
+/** Admin: mark a confirmed trip Upcoming or Completed by hand, or 'auto' to follow the travel dates again. */
+adminRouter.patch('/bookings/:id/phase', async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { phase } = z.object({ phase: z.enum(['upcoming', 'completed', 'auto']) }).strict().parse(req.body);
+  await setTripPhase(id, phase);
+  const [booking] = await bookingsWithDetails(eq(bookings.id, id));
+  res.json({ booking });
+});
+
 // ---------------------------------------------------------------- users & enquiries
 adminRouter.get('/users', async (_req, res) => {
   const rows = await db
@@ -303,6 +310,46 @@ adminRouter.get('/users', async (_req, res) => {
     .from(users)
     .orderBy(desc(users.createdAt));
   res.json({ users: rows });
+});
+
+/** Admins can create another admin account (public sign-up only ever creates customers). */
+adminRouter.post('/users', async (req, res) => {
+  const body = z
+    .object({
+      name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
+      email,
+      password: z.string().min(8, 'Password must be at least 8 characters').max(100),
+    })
+    .strict()
+    .parse(req.body);
+  const exists = await db.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${body.email}`);
+  if (exists.length) throw new AppError(409, 'An account with this email already exists', 'EMAIL_TAKEN');
+  const [user] = await db
+    .insert(users)
+    .values({ name: body.name, email: body.email, passwordHash: await bcrypt.hash(body.password, 10), role: 'admin' })
+    .returning({ id: users.id, name: users.name, email: users.email, role: users.role, createdAt: users.createdAt });
+  res.status(201).json({ user });
+});
+
+/** Promote a customer to admin or demote an admin. You cannot demote yourself or the last admin. */
+adminRouter.patch('/users/:id/role', async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { role } = z.object({ role: z.enum(['customer', 'admin']) }).strict().parse(req.body);
+  if (id === req.user!.id && role !== 'admin') throw new AppError(409, 'You cannot remove your own admin access', 'SELF_DEMOTE');
+  const user = await db.transaction(async (tx) => {
+    if (role === 'customer') {
+      const [{ n }] = await tx.select({ n: count() }).from(users).where(eq(users.role, 'admin'));
+      if (n <= 1) throw new AppError(409, 'There must always be at least one admin', 'LAST_ADMIN');
+    }
+    const [row] = await tx
+      .update(users)
+      .set({ role })
+      .where(eq(users.id, id))
+      .returning({ id: users.id, name: users.name, email: users.email, role: users.role });
+    if (!row) throw new AppError(404, 'User not found', 'NOT_FOUND');
+    return row;
+  });
+  res.json({ user });
 });
 
 adminRouter.get('/enquiries', async (_req, res) => {

@@ -1,6 +1,6 @@
 import type { OfferingType } from '../lib/types';
 
-type IconName = OfferingType | 'search' | 'arrow-right' | 'arrow-left' | 'check' | 'x' | 'calendar' | 'user' | 'logout' | 'ticket' | 'edit' | 'plus' | 'minus' | 'send' | 'refresh' | 'star' | 'lock' | 'pin' | 'clock';
+type IconName = OfferingType | 'search' | 'arrow-right' | 'arrow-left' | 'check' | 'x' | 'calendar' | 'user' | 'logout' | 'ticket' | 'edit' | 'plus' | 'minus' | 'send' | 'refresh' | 'star' | 'lock' | 'pin' | 'clock' | 'grid' | 'users' | 'mail' | 'layers' | 'menu' | 'shield' | 'undo';
 
 /** Small inline SVG icon set (Lucide-style strokes), so buttons and tabs look consistent and need no icon library. */
 const paths: Record<IconName, string> = {
@@ -26,6 +26,13 @@ const paths: Record<IconName, string> = {
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
   pin: 'M12 22s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12zm0-9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm0-14v4l3 2',
+  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z',
+  users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
+  mail: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm18 2-10 7L2 6',
+  layers: 'm12 2 10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5',
+  menu: 'M4 7h16M4 12h16M4 17h16',
+  shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+  undo: 'M3 7v6h6M3 13a9 9 0 1 0 3-7.7L3 8',
 };
 
 export function Icon({ name, className = 'h-4 w-4' }: { name: IconName; className?: string }) {

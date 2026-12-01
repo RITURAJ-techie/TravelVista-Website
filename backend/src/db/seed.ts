@@ -206,7 +206,7 @@ async function main() {
 
   // ---- tour packages + departures
   for (const [title, slug, days, description, inclusions, imageId, price] of TOURS) {
-    await db.insert(tourPackages).values({ title, destinationId: destId(slug), durationDays: days, description, inclusions, imageUrl: img(imageId, 900) }).onConflictDoNothing();
+    await db.insert(tourPackages).values({ title, destinationId: destId(slug), durationDays: days, description, inclusions, imageUrl: '' }).onConflictDoNothing();
     const [tour] = await db.select().from(tourPackages).where(and(eq(tourPackages.title, title), eq(tourPackages.destinationId, destId(slug))));
     await db.transaction(async (tx) => {
       if (await hasOfferings(tx, offerings.tourPackageId, tour.id)) return;
@@ -228,6 +228,12 @@ async function main() {
       }
     });
   }
+
+  // Tours now use drawn landmark scenes. Clear the stock photos that older seeds set (admin-chosen photos are kept).
+  await db
+    .update(tourPackages)
+    .set({ imageUrl: '' })
+    .where(sql`${tourPackages.imageUrl} like 'https://images.unsplash.com/%' and ${tourPackages.title} in ${TOURS.map((t) => t[0])}`);
 
   // Instagram post for the Ganga Aarti tour (only fills it in if an admin hasn't set one)
   await db

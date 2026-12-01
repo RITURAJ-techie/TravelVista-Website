@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, EmptyState, ErrorState, PageHeader, SmartImage, Spinner, StatusBadge } from '../components/ui';
+import { OfferingImage } from '../components/OfferingImage';
+import { Alert, EmptyState, ErrorState, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useApi } from '../hooks/useApi';
 import { api, ApiError, errorMessage } from '../lib/api';
@@ -151,7 +152,7 @@ function BookingCard({ booking: b, reviewed, onChanged }: { booking: Booking; re
   return (
     <li className="card overflow-hidden">
       <div className="flex flex-col sm:flex-row">
-        <SmartImage src={o.imageUrl} alt={o.title} className="h-36 w-full sm:h-auto sm:w-44" />
+        <div className="h-36 w-full shrink-0 overflow-hidden sm:h-auto sm:w-48"><OfferingImage offering={o} className="h-full w-full" /></div>
         <div className="flex-1 p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>

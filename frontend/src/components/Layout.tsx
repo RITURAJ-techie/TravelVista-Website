@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Icon } from './Icon';
+import { UserMenu } from './UserMenu';
 
 const navItems = [
   { to: '/destinations', label: 'Destinations', icon: 'pin' },
@@ -27,39 +28,21 @@ export function Logo({ light = false }: { light?: boolean }) {
 const navClass = 'nav-link group';
 
 export function Navbar() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const location = useLocation();
-  const navigate = useNavigate();
   useEffect(() => {
     setOpen(false);
   }, [location.pathname]);
 
-  const doLogout = () => {
-    logout();
-    navigate('/');
-  };
-
+  // Signed in: one avatar menu. Signed out: Log in + Sign up, same height and aligned.
   const accountLinks = user ? (
-    <>
-      {user.role === 'admin' ? (
-        <NavLink to="/admin" className={navClass}>Admin dashboard</NavLink>
-      ) : (
-        <NavLink to="/my-bookings" className={navClass}><Icon name="ticket" /> My bookings</NavLink>
-      )}
-      <NavLink to="/profile" className={navClass}>
-        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-teal-400 to-navy-700 text-xs font-bold text-white">{user.name.charAt(0).toUpperCase()}</span>
-        {user.name.split(' ')[0]}
-      </NavLink>
-      <button onClick={doLogout} className="btn-ghost btn-sm justify-start">
-        <Icon name="logout" /> Log out
-      </button>
-    </>
+    <UserMenu user={user} />
   ) : (
-    <>
-      <NavLink to="/login" className={navClass}>Log in</NavLink>
-      <Link to="/register" className="btn-primary btn-sm">Sign up free <Icon name="arrow-right" className="h-3.5 w-3.5" /></Link>
-    </>
+    <div className="flex items-center gap-2">
+      <Link to="/login" className="btn-outline btn-sm h-9">Log in</Link>
+      <Link to="/register" className="btn-primary btn-sm h-9">Sign up <Icon name="arrow-right" className="h-3.5 w-3.5" /></Link>
+    </div>
   );
 
   return (
@@ -74,7 +57,7 @@ export function Navbar() {
             </NavLink>
           ))}
         </nav>
-        <div className="hidden items-center gap-1 xl:flex">{accountLinks}</div>
+        <div className="hidden items-center xl:flex">{accountLinks}</div>
         <button
           className="rounded-lg p-2 text-navy-900 hover:bg-slate-100 xl:hidden"
           onClick={() => setOpen((o) => !o)}
@@ -96,7 +79,7 @@ export function Navbar() {
             </NavLink>
             ))}
             <div className="my-2 border-t border-slate-100" />
-            {accountLinks}
+            <div className="px-1">{user ? <UserMenu user={user} align="left" /> : accountLinks}</div>
           </nav>
         </div>
       )}

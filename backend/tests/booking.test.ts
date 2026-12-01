@@ -305,6 +305,56 @@ describe('admin rules', () => {
     expect(cleared.body.tour.instagramUrl).toBeNull();
   });
 
+  it('admin can switch a trip between Upcoming and Completed, and back to automatic', async () => {
+    const { offering } = await createTourOffering({ capacity: 5 });
+    const c = await registerCustomer();
+    const booking = (await request(app).post('/api/bookings').set(auth(c.token)).send({ offeringId: offering.id, quantity: 1 })).body.booking;
+    const adminTok = await adminToken();
+    const mine = async () => (await request(app).get(`/api/bookings/${booking.id}`).set(auth(c.token))).body.booking;
+    const inPhase = async (phase: string) =>
+      (await request(app).get('/api/admin/bookings').query({ phase, q: c.email }).set(auth(adminTok))).body.bookings.length;
+
+    expect((await mine()).displayStatus).toBe('Upcoming');
+    const done = await request(app).patch(`/api/admin/bookings/${booking.id}/phase`).set(auth(adminTok)).send({ phase: 'completed' });
+    expect(done.status).toBe(200);
+    expect(done.body.booking.displayStatus).toBe('Completed');
+    expect(await inPhase('completed')).toBe(1);
+    expect(await inPhase('upcoming')).toBe(0);
+    // Marked completed: customer can no longer change or cancel it, but can now review it
+    expect((await mine()).canModify).toBe(false);
+    expect((await request(app).post(`/api/bookings/${booking.id}/cancel`).set(auth(c.token))).body.error.code).toBe('TRIP_COMPLETED');
+    expect((await request(app).post('/api/reviews').set(auth(c.token)).send({ bookingId: booking.id, rating: 4, comment: 'Great trip!' })).status).toBe(201);
+
+    // And back: Upcoming, then automatic (dates decide)
+    expect((await request(app).patch(`/api/admin/bookings/${booking.id}/phase`).set(auth(adminTok)).send({ phase: 'upcoming' })).body.booking.displayStatus).toBe('Upcoming');
+    expect((await mine()).canModify).toBe(true);
+    await db.execute(`update offerings set start_at = now() - interval '5 days', end_at = now() - interval '2 days' where id = ${offering.id}`);
+    expect((await mine()).displayStatus).toBe('Upcoming'); // override still wins over the dates
+    await request(app).patch(`/api/admin/bookings/${booking.id}/phase`).set(auth(adminTok)).send({ phase: 'auto' }).expect(200);
+    expect((await mine()).displayStatus).toBe('Completed');
+
+    // Customers cannot use it; cancelled bookings have no trip phase
+    expect((await request(app).patch(`/api/admin/bookings/${booking.id}/phase`).set(auth(c.token)).send({ phase: 'upcoming' })).status).toBe(403);
+  });
+
+  it('admins can add admins and change roles, but not demote themselves', async () => {
+    const adminTok = await adminToken();
+    const me = (await request(app).get('/api/auth/me').set(auth(adminTok))).body.user;
+    const created = await request(app).post('/api/admin/users').set(auth(adminTok)).send({ name: 'Second Admin', email: `second-${Date.now()}@example.com`, password: 'password123' });
+    expect(created.status).toBe(201);
+    expect(created.body.user.role).toBe('admin');
+    const login = await request(app).post('/api/auth/login').send({ email: created.body.user.email, password: 'password123' });
+    expect(login.body.user.role).toBe('admin');
+
+    const c = await registerCustomer();
+    expect((await request(app).patch(`/api/admin/users/${c.user.id}/role`).set(auth(adminTok)).send({ role: 'admin' })).body.user.role).toBe('admin');
+    expect((await request(app).patch(`/api/admin/users/${c.user.id}/role`).set(auth(adminTok)).send({ role: 'customer' })).body.user.role).toBe('customer');
+    const self = await request(app).patch(`/api/admin/users/${me.id}/role`).set(auth(adminTok)).send({ role: 'customer' });
+    expect(self.status).toBe(409);
+    expect(self.body.error.code).toBe('SELF_DEMOTE');
+    expect((await request(app).post('/api/admin/users').set(auth(c.token)).send({ name: 'Nope', email: 'nope@example.com', password: 'password123' })).status).toBe(403);
+  });
+
   it('dashboard revenue equals charges minus refunds', async () => {
     const adminTok = await adminToken();
     const stats = await request(app).get('/api/admin/stats').set(auth(adminTok));

@@ -8,6 +8,7 @@ import { AppError } from '../lib/errors.js';
 import { email } from '../lib/validation.js';
 import { optionalAuth, requireAuth, requireCustomer } from '../middleware/auth.js';
 import { findOfferingById } from '../services/offeringQuery.js';
+import { tripPhase } from '../services/bookingService.js';
 
 export const communityRouter = Router();
 
@@ -26,7 +27,7 @@ communityRouter.post('/reviews', requireAuth, requireCustomer, async (req, res) 
   if (booking.userId !== req.user!.id) throw new AppError(403, 'You can only review your own bookings', 'FORBIDDEN');
   const offering = (await findOfferingById(booking.offeringId))!;
   if (offering.type !== 'tour' || !offering.tour) throw new AppError(400, 'Only tour packages can be reviewed', 'NOT_A_TOUR');
-  if (booking.status !== 'confirmed' || !offering.hasEnded) {
+  if (booking.status !== 'confirmed' || tripPhase(offering, booking.tripPhaseOverride) !== 'completed') {
     throw new AppError(409, 'You can review a tour only after you have completed it', 'NOT_COMPLETED');
   }
   try {

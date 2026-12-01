@@ -101,7 +101,7 @@ cd backend; docker compose up -d --wait; npm run dev
 cd frontend; npm run dev
 ```
 
-**After every `git pull`**, run `npm install`, `npm run db:migrate` and `npm run db:seed` in `backend/`, and `npm install` in `frontend/`. Migrations upgrade your existing database in place, and the seed only adds what is missing. Migration `0001_transport_routes` turns `flights` into `transport_routes` (your existing flights and their bookings are kept) and removes hotels along with any hotel bookings and their payments. Migration `0002` adds station names, data-source notes and tour Instagram links. Trains you seeded before this version stay alongside the new dataset trains.
+**After every `git pull`**, run `npm install`, `npm run db:migrate` and `npm run db:seed` in `backend/`, and `npm install` in `frontend/`. Migrations upgrade your existing database in place, and the seed only adds what is missing. Migration `0001_transport_routes` turns `flights` into `transport_routes` (your existing flights and their bookings are kept) and removes hotels along with any hotel bookings and their payments. Migration `0002` adds station names, data-source notes and tour Instagram links. Migration `0003` adds `bookings.trip_phase_override`, which lets an admin set a trip's status by hand. Trains you seeded before this version stay alongside the new dataset trains.
 
 Stop PostgreSQL with `docker compose stop` (from `backend/`). Your data is kept in the named volume `travelvista_pgdata`. To wipe everything and start again from an empty database:
 
@@ -147,6 +147,7 @@ These are local demo accounts only. Public registration **always** creates a `cu
 - 6 destinations: **Goa, Jaipur, Manali, Kerala** (featured), Agra, Varanasi
 - 8 flight routes (IndiGo, Air India…), **21 real trains** from open Indian Railways data (Shatabdi, Rajdhani, Duronto, Garib Rath, Poorva Express…, see [Train data](#train-data)), 5 bus routes (HRTC Himsuta Volvo, KSRTC Airavat…), 6 tour packages, and 121 dated offerings, all in the future relative to the day you seed
 - The *Varanasi Ghats & Ganga Aarti* tour shows an Instagram post of the Ganga Aarti (Instagram's official embed)
+- **No stock photos for travel.** Flights, trains, buses and tours use drawn scenes (`frontend/src/components/TravelScene.tsx`). Each scene shows the destination's landmark (Hawa Mahal, Taj Mahal, a Goa church, a Kerala houseboat, Hadimba temple, Varanasi ghats) with a red map pin, plus a train on a track, a plane with a dotted path, a coach on a road, or a walking trail. An admin can still give a tour a cover photo.
 - **Sold out:** IndiGo 6E-2141 Mumbai → Goa (first departure), both seats held by Rahul (`TV-DEMOSOLD`)
 - **Last spot:** the first *Royal Jaipur Explorer* departure has exactly 1 spot (good for the race-condition demo)
 - **Completed tour:** Priya travelled on a past *Goa Beaches & Old Goa Heritage* departure (`TV-DEMOPAST`), so she can leave a review
@@ -300,6 +301,7 @@ erDiagram
         int tax_paise
         int total_paise "= subtotal + tax"
         booking_status status "confirmed | cancelled | payment_failed"
+        trip_phase_override trip_phase_override "NULL | upcoming | completed (admin)"
         timestamptz cancelled_at
     }
     payments {
@@ -350,7 +352,7 @@ erDiagram
 - Unique `lower(email)`, unique destination slug, unique `(mode, service_number)` per route, one offering per route + departure time
 - Foreign keys use `ON DELETE RESTRICT`: nothing with history can be deleted. Admins **deactivate** (`is_active = false`) instead.
 
-**Displayed booking status** comes from the stored status plus dates: `Upcoming`, `In progress`, `Completed`, `Cancelled`, `Payment failed`.
+**Displayed booking status** comes from the stored status plus the travel dates: `Upcoming`, `In progress`, `Completed`, `Cancelled`, `Payment failed`. An admin can override a confirmed trip to **Upcoming** or **Completed** (`trip_phase_override`), or reset it to follow the dates. One rule (`tripPhase()` in code, `phaseSql` in queries) drives the labels, the admin filters, the dashboard counts and the review check. A trip marked Completed can no longer be changed or cancelled by the customer, and it can be reviewed.
 
 ---
 
@@ -450,6 +452,9 @@ Base URL: `http://localhost:4000/api`. Errors are returned as `{ "error": { "cod
 | GET / POST / PATCH | `/admin/offerings[/:id]` | admin | Dated offerings: price, capacity, dates, activate / deactivate |
 | GET | `/admin/bookings?status=&phase=upcoming\|in_progress\|completed&type=&q=&from=&to=` | admin | Filter all bookings (phase = trip dates of confirmed bookings) |
 | POST | `/admin/bookings/:id/cancel` | admin | Cancel an upcoming booking for the customer (same transaction rules, full refund) |
+| PATCH | `/admin/bookings/:id/phase` | admin | `{ phase: "upcoming" \| "completed" \| "auto" }`: set a confirmed trip's status by hand, or follow the dates again |
+| POST | `/admin/users` | admin | Create another admin `{ name, email, password }` |
+| PATCH | `/admin/users/:id/role` | admin | Make a user an admin or a customer (you can't demote yourself or the last admin) |
 | GET | `/admin/users` | admin | Registered users |
 | GET / PATCH | `/admin/enquiries[/:id]` | admin | Read enquiries, mark as read / new |
 
@@ -546,8 +551,8 @@ UPDATE offerings SET booked_count = capacity + 1 WHERE id = 1;
 7. **Change the quantity.** In **My bookings**, choose **Change quantity → 3**. Re-run the query: there is a second `charge` for the difference and `booked_count` went up by 1.
 8. **Cancel.** Click **Cancel booking**. Re-run the query: the status is `cancelled`, `cancelled_at` is set, there is **one** `refund` row for the full net amount, and `booked_count` is back to its original value. Clicking cancel again (or calling the API again) returns "already cancelled" and nothing changes.
 9. **Review.** On the completed `TV-DEMOPAST` booking, click **Rate & review**. A second review of the same tour is rejected.
-10. **Admin.** Log out and log in as `admin@travelvista.local` / `Admin@123`. Show the dashboard totals (net revenue = charges − refunds, matching the SQL query). Click the **Upcoming / Completed / Cancelled** tiles, or the status chips on **Bookings**, to filter. Upcoming, In progress and Completed are worked out from the travel dates, so they can't be set by hand. Use **Cancel & refund** on an upcoming booking to cancel it for the customer. Then filter bookings by your reference, try lowering 6E-2141's capacity to 1 in **Offerings** (rejected: 2 already booked), deactivate an offering, and read the enquiry from the Contact page.
-11. **Run the automated proof:** `npm test` in `backend/`. It runs 20 tests, including 8 customers racing for 1 spot (exactly 1 wins) and 3 simultaneous cancels (exactly 1 refund).
+10. **Admin.** Log out and log in as `admin@travelvista.local` / `Admin@123`. Show the dashboard totals (net revenue = charges − refunds, matching the SQL query). Click the **Upcoming / Completed / Cancelled** tiles, or the status chips on **Bookings**, to filter. In the **Trip status** column, flip a booking between **Upcoming** and **Completed**; the ↺ button sets it back to the travel dates. **Cancel** cancels an upcoming booking for the customer with a full refund. Under **Users & admins**, use **Add admin** or **Make admin**; every admin has their own avatar menu at the top right. Then filter bookings by your reference, try lowering 6E-2141's capacity to 1 in **Offerings** (rejected: 2 already booked), deactivate an offering, and read the enquiry from the Contact page.
+11. **Run the automated proof:** `npm test` in `backend/`. It runs 22 tests, including 8 customers racing for 1 spot (exactly 1 wins) and 3 simultaneous cancels (exactly 1 refund).
 
 ---
 
@@ -558,10 +563,13 @@ Checked in a clean Linux container with Node 22, Docker and PostgreSQL 16 (`post
 | Check | Result |
 |---|---|
 | Fresh database: `docker compose down -v` → `up` → `db:migrate` → `db:seed` | ✅ 9 tables, 6 destinations, 34 routes (8 flight, 21 train, 5 bus), 121 offerings, 2 demo bookings |
-| Upgrading an existing database (migrations `0001`, `0002`) | ✅ flights kept as flight routes, hotel stays and their bookings/payments removed; resulting schema identical to a fresh build |
+| Upgrading an existing database (migrations `0001`–`0003`) | ✅ flights kept as flight routes, hotel stays and their bookings/payments removed; resulting schema identical to a fresh build |
 | Seed re-run | ✅ same counts, no duplicates, bookings kept |
 | `npm run typecheck` (backend), `npm run build` (frontend) | ✅ |
-| `npm test` (20 integration tests on real PostgreSQL) | ✅ all pass |
+| `npm test` (22 integration tests on real PostgreSQL) | ✅ all pass |
+| Admin Upcoming ⇄ Completed override (filters, counts, customer lock, review), reset to dates | ✅ test + browser |
+| Adding admins, promoting / demoting, no self-demotion, customers blocked | ✅ test + browser |
+| Avatar account menu (customer and admin) including log out; works on mobile | ✅ browser |
 | `npm run data:trains` (download and extract from DataMeet) | ✅ 5,208 trains scanned, 21 written; re-running gives identical output |
 | Admin booking filters by phase (Upcoming / In progress / Completed), admin cancel with refund (customers get 403) | ✅ test + browser |
 | Tour Instagram link validation (only instagram.com post/reel links) | ✅ test |

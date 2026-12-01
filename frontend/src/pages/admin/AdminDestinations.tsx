@@ -33,7 +33,7 @@ export default function AdminDestinations() {
 
   return (
     <>
-      <PageHeader title="Destinations" subtitle="Deactivate instead of deleting so existing bookings keep their history.">
+      <PageHeader title="Destinations">
         {!editing && <button className="btn-primary" onClick={() => { setEditing('new'); setFlash(undefined); }}><Icon name="plus" /> New destination</button>}
       </PageHeader>
       {flash && <div className="mb-4"><Alert kind="success">{flash}</Alert></div>}

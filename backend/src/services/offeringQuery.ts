@@ -42,7 +42,8 @@ export function toOfferingDto(row: Row) {
   const o = row.offering;
   let title = '';
   let subtitle = '';
-  let imageUrl = row.destination.imageUrl;
+  // Flights, trains and buses use drawn landmark scenes in the UI (no photos); tours may have an optional cover photo
+  let imageUrl = '';
   let unitLabel = 'seat';
   if (row.route) {
     const r = row.route;

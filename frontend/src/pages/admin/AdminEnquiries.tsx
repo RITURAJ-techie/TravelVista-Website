@@ -13,7 +13,7 @@ export default function AdminEnquiries() {
   };
   return (
     <>
-      <PageHeader title="Customer enquiries" subtitle="Messages from the Contact form." />
+      <PageHeader title="Enquiries" />
       {loading && !data ? <Spinner /> : error ? <ErrorState message={error} onRetry={reload} /> : !data?.enquiries.length ? <EmptyState title="No enquiries yet" /> : (
         <ul className="space-y-3">
           {data.enquiries.map((e) => (

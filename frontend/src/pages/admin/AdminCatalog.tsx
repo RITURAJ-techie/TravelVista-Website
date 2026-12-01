@@ -22,7 +22,7 @@ const routeFields = (mode: OfferingType): Field[] => [
 const tourFields: Field[] = [
   { name: 'title', label: 'Title', required: true, full: true },
   { name: 'durationDays', label: 'Duration (days)', type: 'number', required: true },
-  { name: 'imageUrl', label: 'Image URL', type: 'url', required: true },
+  { name: 'imageUrl', label: 'Cover photo URL (optional)', type: 'url', help: 'Leave empty to show the drawn landmark scene' },
   { name: 'inclusions', label: 'Inclusions', full: true },
   { name: 'instagramUrl', label: 'Instagram post or reel (optional)', type: 'url', full: true, help: 'A public post shown on the tour page with Instagram’s embed, e.g. https://www.instagram.com/p/DW6-ClwkllI/' },
   { name: 'description', label: 'Description', type: 'textarea', required: true },
@@ -71,7 +71,7 @@ export default function AdminCatalog() {
 
   return (
     <>
-      <PageHeader title="Routes & tour packages" subtitle="The catalog. Dated, bookable departures are managed under Offerings.">
+      <PageHeader title="Routes & tours">
         {!editing && <button className="btn-primary" onClick={() => { setEditing('new'); setFlash(undefined); }}><Icon name="plus" /> New {label}</button>}
       </PageHeader>
       <div role="tablist" className="seg mb-4 max-w-full overflow-x-auto">

@@ -100,6 +100,10 @@ export interface Booking {
   totalPaise: number;
   status: 'confirmed' | 'cancelled' | 'payment_failed';
   displayStatus: string;
+  /** Trip phase of a confirmed booking (from dates, or set by an admin) */
+  tripPhase: 'upcoming' | 'in_progress' | 'completed' | null;
+  /** Set when an admin marked the trip by hand; null = follows the travel dates */
+  tripPhaseOverride: 'upcoming' | 'completed' | null;
   canModify: boolean;
   createdAt: string;
   updatedAt: string;
