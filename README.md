@@ -701,7 +701,7 @@ Render and Vercel deploy from GitHub. Make sure your latest code is pushed, and 
 
 ### Step 4 – Connect the two
 
-1. In Render → **travelvista-api → Environment**, set **`CORS_ORIGIN`** to your exact Vercel address, e.g. `https://travelvista.vercel.app` (no `/` at the end). Several addresses can be separated with commas. Save; Render redeploys.
+1. In Render → **travelvista-api → Environment**, set **`CORS_ORIGIN`** to your Vercel address(es), comma separated, with no `/` at the end. Include your main address **and** a pattern for Vercel's preview addresses, which change on every deploy. For example: `https://travel-vista-website.vercel.app,https://travel-vista-website-*-jamspring01-5583.vercel.app` (`*` matches one part of the address, never a dot). Save; Render redeploys.
 2. Open the Vercel site and log in with the demo accounts from section 1.
 3. **Change the admin password right away** (avatar menu → My profile), because the demo passwords are published in this README.
 
@@ -720,7 +720,7 @@ Render and Vercel deploy from GitHub. Make sure your latest code is pushed, and 
 | Symptom | Fix |
 |---|---|
 | Website loads, but data shows “Cannot reach the TravelVista server” | `VITE_API_URL` is missing or wrong on Vercel. Fix it and **redeploy** |
-| Browser console shows a **CORS** error | `CORS_ORIGIN` on Render must exactly match the Vercel address (https, no trailing `/`) |
+| Browser console shows a **CORS** error, or the page says *Cannot reach the TravelVista server at …* | The message shows which API address was tried. Check that address opens `/api/health` in the browser, and that `CORS_ORIGIN` on Render includes the address in your browser's address bar (use a `*` pattern for Vercel preview addresses). Also make sure `VITE_API_URL` starts with `https://` |
 | First load takes about a minute | The free Render API was asleep; wait and refresh |
 | Refreshing a page like `/trains` gives 404 on Vercel | Root Directory must be `frontend`, so that `vercel.json` (which routes all pages to the app) is used |
 | Render deploy fails while connecting to the database | Check that `DATABASE_URL` comes from **travelvista-db** (the Blueprint sets this) |
